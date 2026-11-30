@@ -4,6 +4,7 @@ import {
   IMPORT_MAX_IMAGE_SIZE,
   IMPORT_MAX_IMAGES,
 } from "@/pages/import/lib/multiImport";
+import { resizeImagesForUpload } from "@/lib/imageResize";
 
 interface SetImageEditorProps {
   images: File[];
@@ -39,6 +40,12 @@ export default function SetImageEditor({
   const [isDragging, setIsDragging] = useState(false);
   const [localError, setLocalError] = useState("");
 
+  // 連続追加でも枚数の判定がずれないよう、最新の選択内容を同期的に参照する。
+  const imagesRef = useRef(images);
+  useEffect(() => {
+    imagesRef.current = images;
+  }, [images]);
+
   const previews = useMemo(
     () => images.map((f) => URL.createObjectURL(f)),
     [images]
@@ -49,11 +56,12 @@ export default function SetImageEditor({
     return () => urls.forEach((u) => URL.revokeObjectURL(u));
   }, [previews]);
 
-  const handleFiles = (fileList: FileList | null) => {
+  const handleFiles = async (fileList: FileList | null) => {
     if (!fileList || disabled) return;
     const incoming = Array.from(fileList);
     if (incoming.length === 0) return;
 
+    // 対応形式の判定は元のファイルで行う（非対応形式を勝手に JPEG 化しない）。
     const wrongType = incoming.filter(
       (f) => !IMPORT_ALLOWED_IMAGE_TYPES.includes(f.type)
     );
@@ -63,22 +71,29 @@ export default function SetImageEditor({
       );
       return;
     }
-    const oversize = incoming.filter((f) => f.size > IMPORT_MAX_IMAGE_SIZE);
-    if (oversize.length > 0) {
-      setLocalError("1枚あたり5MBを超える画像は取り込めません。");
-      return;
-    }
 
-    const remaining = IMPORT_MAX_IMAGES - images.length;
+    const remaining = IMPORT_MAX_IMAGES - imagesRef.current.length;
     if (remaining <= 0) {
       setLocalError(`1セットに取り込める画像は最大${IMPORT_MAX_IMAGES}枚です。`);
       return;
     }
 
-    const next = [...images, ...incoming].slice(0, IMPORT_MAX_IMAGES);
+    // 送信前にリサイズする（失敗時は元のファイルがそのまま返る）。
+    const resized = await resizeImagesForUpload(incoming);
+
+    // サイズ上限の最終判定はリサイズ後のファイルに対して行う。
+    const oversize = resized.filter((f) => f.size > IMPORT_MAX_IMAGE_SIZE);
+    if (oversize.length > 0) {
+      setLocalError("1枚あたり5MBを超える画像は取り込めません。");
+      return;
+    }
+
+    const current = imagesRef.current;
+    const next = [...current, ...resized].slice(0, IMPORT_MAX_IMAGES);
+    imagesRef.current = next;
     onChange(next);
     setLocalError(
-      incoming.length > remaining
+      resized.length > IMPORT_MAX_IMAGES - current.length
         ? `1セットに取り込める画像は最大${IMPORT_MAX_IMAGES}枚です。`
         : ""
     );
@@ -181,7 +196,7 @@ export default function SetImageEditor({
                 e.stopPropagation();
                 openPicker();
               }}
-              className="mt-2 inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-background-400 bg-white px-4 py-2 text-sm font-medium text-foreground-700 transition-colors hover:border-primary-400 hover:bg-primary-50 hover:text-primary-700"
+              className="mt-2 inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-background-400 bg-white px-4 py-2 text-sm font-medium text-foreground-700 transition-colors hover:border-primary-400 hover:bg-primary-50 hover:text-primary-700"
             >
               <i className="ri-upload-2-line w-4 h-4 flex items-center justify-center"></i>
               画像を選択
@@ -240,13 +255,13 @@ export default function SetImageEditor({
                   </button>
                 )}
                 {!disabled && (
-                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-0.5 bg-black/50 px-1 py-1 opacity-0 transition-opacity group-hover:opacity-100">
+                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-0.5 bg-black/50 px-1 py-1 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100">
                     <div className="flex items-center gap-0.5">
                       <button
                         type="button"
                         onClick={() => moveImage(index, -1)}
                         disabled={index === 0}
-                        className="flex h-5 w-5 cursor-pointer items-center justify-center rounded text-background-50 transition-colors hover:bg-white/25 disabled:cursor-not-allowed disabled:opacity-30"
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded text-background-50 transition-colors hover:bg-white/25 disabled:cursor-not-allowed disabled:opacity-30 md:h-5 md:w-5"
                         title="前へ移動"
                       >
                         <i className="ri-arrow-left-s-line text-[12px]"></i>
@@ -255,7 +270,7 @@ export default function SetImageEditor({
                         type="button"
                         onClick={() => moveImage(index, 1)}
                         disabled={index === images.length - 1}
-                        className="flex h-5 w-5 cursor-pointer items-center justify-center rounded text-background-50 transition-colors hover:bg-white/25 disabled:cursor-not-allowed disabled:opacity-30"
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded text-background-50 transition-colors hover:bg-white/25 disabled:cursor-not-allowed disabled:opacity-30 md:h-5 md:w-5"
                         title="後へ移動"
                       >
                         <i className="ri-arrow-right-s-line text-[12px]"></i>
@@ -266,7 +281,7 @@ export default function SetImageEditor({
                         type="button"
                         onClick={() => setMainImage(index)}
                         disabled={index === 0}
-                        className="flex h-5 w-5 cursor-pointer items-center justify-center rounded text-background-50 transition-colors hover:bg-white/25 disabled:cursor-not-allowed disabled:opacity-30"
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded text-background-50 transition-colors hover:bg-white/25 disabled:cursor-not-allowed disabled:opacity-30 md:h-5 md:w-5"
                         title="メイン画像にする"
                       >
                         <i className="ri-star-line text-[12px]"></i>
@@ -274,7 +289,7 @@ export default function SetImageEditor({
                       <button
                         type="button"
                         onClick={() => removeImage(index)}
-                        className="flex h-5 w-5 cursor-pointer items-center justify-center rounded text-background-50 transition-colors hover:bg-white/25"
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded text-background-50 transition-colors hover:bg-white/25 md:h-5 md:w-5"
                         title="削除"
                       >
                         <i className="ri-close-line text-[12px]"></i>

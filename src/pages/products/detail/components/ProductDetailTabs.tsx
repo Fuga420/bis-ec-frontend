@@ -59,7 +59,7 @@ export default function ProductDetailTabs({
   };
 
   return (
-    <div className="w-full max-w-full overflow-x-auto">
+    <div className="w-full max-w-full overflow-x-auto overscroll-x-contain">
       <div
         role="tablist"
         aria-label="商品詳細の情報切り替え"
@@ -79,7 +79,7 @@ export default function ProductDetailTabs({
               tabIndex={active ? 0 : -1}
               onClick={() => onChange(tab.key)}
               onKeyDown={(event) => handleKeyDown(event, index)}
-              className={`cursor-pointer whitespace-nowrap rounded-md px-3 py-1.5 text-[12.5px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-300 ${
+              className={`bis-tab cursor-pointer whitespace-nowrap rounded-md px-3 py-1.5 text-[12.5px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-300 ${
                 active
                   ? "bg-white text-foreground-950"
                   : "text-foreground-600 hover:text-foreground-900"

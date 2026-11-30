@@ -1,13 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import AdminShell from "@/components/feature/AdminShell";
-import { useOperatingMode } from "@/context/OperatingModeProvider";
+import {
+  useOperatingMode,
+  useOperatingModeLock,
+} from "@/context/OperatingModeProvider";
 import ProductPagination from "@/pages/products/components/ProductPagination";
 import ProductLoadErrorState from "@/pages/products/components/ProductLoadErrorState";
 import PokecaLightResultModal from "@/pages/products/components/PokecaLightResultModal";
+import ProductSelectionBar from "@/pages/products/components/ProductSelectionBar";
+import ProductBulkActionButtons from "@/pages/products/components/ProductBulkActionButtons";
+import ProductBulkDialogs from "@/pages/products/components/ProductBulkDialogs";
+import { useProductSelection } from "@/pages/products/hooks/useProductSelection";
+import { useProductBulkActions } from "@/pages/products/hooks/useProductBulkActions";
 import { usePokecaRawStorageAi } from "@/pages/products/hooks/usePokecaRawStorageAi";
 import type { PokecaLightWorkerState } from "@/pages/products/lib/pokecaRawStorageAi";
-import type { AdminProduct } from "@/pages/products/types";
 import PokekaTabs from "./components/PokekaTabs";
 import GradePendingNotice from "./components/GradePendingNotice";
 import type { PokekaGradeKey } from "./lib/gradeTabs";
@@ -22,7 +29,6 @@ import StorageFilterBar, {
 import StorageProductTable from "./components/StorageProductTable";
 import PokecaLightRunDialog from "./components/PokecaLightRunDialog";
 import StorageSubTabs from "./components/StorageSubTabs";
-import StorageScopePending from "./components/StorageScopePending";
 import { usePokekaRawStorageList } from "./hooks/usePokekaRawStorageList";
 import {
   buildPokekaOrigin,
@@ -88,7 +94,7 @@ export default function PokekaPage() {
     useState<StorageScopeKey>(initialQuery.scope);
   const [reloadKey, setReloadKey] = useState(0);
 
-  // 旧裏ストレージ商品（storage_location が「旧裏ストレージ/」で始まる商品）を全件取得し、
+  // ポケカのストレージ商品（旧裏・現行）を全件取得し、
   // 画面側で50件ずつページ表示する（商品一覧と同じ方式）。
   const { loadState, items, allItems, errorMessage } = usePokekaRawStorageList({
     isTestMode,
@@ -105,7 +111,7 @@ export default function PokekaPage() {
   });
 
   // 区分ごとの表示対象。判定は storageScopes.ts に集約している。
-  // 「すべて」は現時点で判定できる旧裏ストレージ商品のみ（現行は未分類のため空）。
+  // 「旧裏」＝旧裏ストレージ、「現行」＝数量管理商品、「すべて」＝その合計。
   const scopeItems = useMemo(
     () => filterProductsByScope(items, storageScope),
     [items, storageScope]
@@ -130,6 +136,8 @@ export default function PokekaPage() {
   // 検索は取得済みの商品（この区分の全件）に対する画面側の絞り込み。
   // 新しい検索APIは呼ばず、商品名と商品IDの部分一致で判定する。
   const [searchQuery, setSearchQuery] = useState(initialQuery.search);
+  // 確定した検索語。絞り込みはこの値だけで行う（入力中は結果を変えない）。
+  const [appliedSearch, setAppliedSearch] = useState(initialQuery.search);
   const [boxFilter, setBoxFilter] = useState(initialQuery.box);
   const [illustratorFilter, setIllustratorFilter] = useState(
     initialQuery.author
@@ -143,12 +151,10 @@ export default function PokekaPage() {
     initialQuery.sort
   );
   const [page, setPage] = useState(initialQuery.page);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [isRunDialogOpen, setIsRunDialogOpen] = useState(false);
   const [isResultOpen, setIsResultOpen] = useState(false);
   // ライト版AIの操作パネル（通常画面には常設せず「AI生成」から開く）
   const [isAiPanelOpen, setIsAiPanelOpen] = useState(false);
-  const selectAllRef = useRef<HTMLInputElement>(null);
 
   const boxOptions = useMemo(() => collectBoxOptions(scopeItems), [scopeItems]);
   // 作家の選択肢は、商品別情報とAPIの集計値（illustrator_counts）の両方から作る。
@@ -187,7 +193,7 @@ export default function PokekaPage() {
   );
 
   const filtered = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
+    const query = appliedSearch.trim().toLowerCase();
     const box = boxFilter.trim();
     const illustrator = illustratorFilter.trim();
     return scopeItems.filter((product) => {
@@ -215,7 +221,7 @@ export default function PokekaPage() {
     });
   }, [
     scopeItems,
-    searchQuery,
+    appliedSearch,
     boxFilter,
     illustratorFilter,
     priceFilter,
@@ -223,7 +229,7 @@ export default function PokekaPage() {
   ]);
 
   const hasFilter =
-    searchQuery !== "" ||
+    appliedSearch.trim() !== "" ||
     boxFilter !== "" ||
     illustratorFilter !== "" ||
     priceFilter !== "all";
@@ -255,6 +261,7 @@ export default function PokekaPage() {
   // タブ・モード・絞り込みを変えたら1ページ目に戻し、選択を解除する。
   const clearFilters = useCallback(() => {
     setSearchQuery("");
+    setAppliedSearch("");
     setBoxFilter("");
     setIllustratorFilter("");
     setPriceFilter("all");
@@ -268,7 +275,7 @@ export default function PokekaPage() {
     if (next === tab) return;
     setTab(next);
     setPage(1);
-    setSelectedIds(new Set());
+    selection.clearSelection();
     setSearchQuery("");
     setBoxFilter("");
     setIllustratorFilter("");
@@ -282,7 +289,7 @@ export default function PokekaPage() {
     if (prevTestModeRef.current === isTestMode) return;
     prevTestModeRef.current = isTestMode;
     setPage(1);
-    setSelectedIds(new Set());
+    selection.clearSelection();
     setSearchQuery("");
     setBoxFilter("");
     setIllustratorFilter("");
@@ -295,31 +302,44 @@ export default function PokekaPage() {
     if (next === storageScope) return;
     setStorageScope(next);
     setPage(1);
-    setSelectedIds(new Set());
+    selection.clearSelection();
   };
 
   const handleSearchChange = (next: string) => {
     setSearchQuery(next);
+  };
+
+  // 検索の確定（検索ボタン・Enter）。ここで初めて一覧を絞り込む。
+  const handleSearchSubmit = () => {
+    setAppliedSearch(searchQuery);
     setPage(1);
-    setSelectedIds(new Set());
+    selection.clearSelection();
+  };
+
+  // 検索のクリアは、その場で未検索（全件表示）に戻す。
+  const handleSearchClear = () => {
+    setSearchQuery("");
+    setAppliedSearch("");
+    setPage(1);
+    selection.clearSelection();
   };
 
   const handleBoxChange = (next: string) => {
     setBoxFilter(next);
     setPage(1);
-    setSelectedIds(new Set());
+    selection.clearSelection();
   };
 
   const handleIllustratorChange = (next: string) => {
     setIllustratorFilter(next);
     setPage(1);
-    setSelectedIds(new Set());
+    selection.clearSelection();
   };
 
   const handlePriceChange = (next: PriceFilterValue) => {
     setPriceFilter(next);
     setPage(1);
-    setSelectedIds(new Set());
+    selection.clearSelection();
   };
 
   // 並び順は表示の見方だけの切り替えなので、選択（実行対象）は解除しない。
@@ -335,7 +355,7 @@ export default function PokekaPage() {
     const next = buildPokekaQueryString({
       tab,
       scope: storageScope,
-      search: searchQuery,
+      search: appliedSearch,
       box: boxFilter,
       author: illustratorFilter,
       price: priceFilter,
@@ -347,7 +367,7 @@ export default function PokekaPage() {
   }, [
     tab,
     storageScope,
-    searchQuery,
+    appliedSearch,
     boxFilter,
     illustratorFilter,
     priceFilter,
@@ -365,7 +385,7 @@ export default function PokekaPage() {
         buildPokekaOrigin({
           tab,
           scope: storageScope,
-          search: searchQuery,
+          search: appliedSearch,
           box: boxFilter,
           author: illustratorFilter,
           price: priceFilter,
@@ -376,7 +396,7 @@ export default function PokekaPage() {
     [
       tab,
       storageScope,
-      searchQuery,
+      appliedSearch,
       boxFilter,
       illustratorFilter,
       priceFilter,
@@ -385,50 +405,19 @@ export default function PokekaPage() {
     ]
   );
 
-  const pageSelectedCount = useMemo(
-    () => pageItems.filter((product) => selectedIds.has(product.product_id)).length,
-    [pageItems, selectedIds]
-  );
-  const isAllPageSelected =
-    pageItems.length > 0 && pageSelectedCount === pageItems.length;
-  const isPagePartlySelected =
-    pageSelectedCount > 0 && pageSelectedCount < pageItems.length;
-
-  useEffect(() => {
-    const el = selectAllRef.current;
-    if (!el) return;
-    el.indeterminate = isPagePartlySelected;
-  }, [isPagePartlySelected]);
-
-  const toggleSelect = (productId: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(productId)) next.delete(productId);
-      else next.add(productId);
-      return next;
-    });
-  };
-
-  const toggleSelectAll = () => {
-    const allSelected =
-      pageItems.length > 0 &&
-      pageItems.every((product) => selectedIds.has(product.product_id));
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (allSelected) {
-        pageItems.forEach((product) => next.delete(product.product_id));
-      } else {
-        pageItems.forEach((product) => next.add(product.product_id));
-      }
-      return next;
-    });
-  };
-
-  // 選択済み商品（ページを跨いだ全件）。表示対象は旧裏ストレージ商品のみ。
-  const selectedProducts = useMemo<AdminProduct[]>(
-    () => scopeItems.filter((product) => selectedIds.has(product.product_id)),
-    [scopeItems, selectedIds]
-  );
+  // 選択・一括操作はカテゴリ別一覧の共通実装（商品一覧と同じ保持方法・同じ確認手順）を使う。
+  // 選択対象の判定は従来どおり（表示中のページ単位）で、ライト版AIの実行対象も同じ選択を使う。
+  const selection = useProductSelection(pageItems, pokecaLight.isStarting);
+  const selectedIds = selection.selectedIds;
+  const selectedProducts = selection.selectedProducts;
+  const bulk = useProductBulkActions({
+    selectedProducts,
+    isTestMode,
+    clearSelection: selection.clearSelection,
+    onReload: () => setReloadKey((k) => k + 1),
+  });
+  // 一括処理中は通常モード／テストモードの切替をロックする（商品一覧と同じ）
+  useOperatingModeLock(bulk.isAnyBulkBusy);
 
   // 結果モーダルのサムネイル用。取得済みの一覧から商品ID→画像URLのマップを作る。
   const imageMap = useMemo(() => {
@@ -454,7 +443,7 @@ export default function PokekaPage() {
     );
     if (result === "failed") return;
     setIsRunDialogOpen(false);
-    if (result === "started") setSelectedIds(new Set());
+    if (result === "started") selection.clearSelection();
   };
 
   const retry = () => setReloadKey((k) => k + 1);
@@ -473,13 +462,16 @@ export default function PokekaPage() {
   const lightTotal = pokecaLight.worker?.totalCount ?? 0;
   const lightFailedCount = pokecaLight.worker?.failedCount ?? 0;
   const showLightFailureNotice =
-    !pokecaLight.isRunning && hasLightResult && lightFailedCount > 0;
+    !pokecaLight.isHidden &&
+    !pokecaLight.isRunning &&
+    hasLightResult &&
+    lightFailedCount > 0;
 
-  // 「すべて」は現時点で分類できる商品だけを対象にしていることを明示する。
+  // 区分ごとの表示の切り替え。
   const isAllScope = storageScope === "all";
   const isOldScope = storageScope === "old";
-  const isCurrentScope = storageScope === "current";
-  const showsStorageList = isUngraded && !isCurrentScope;
+  // 旧裏・現行のどちらも一覧を表示する（ライト版AIは旧裏のみ）。
+  const showsStorageList = isUngraded;
 
   const emptyTitle = hasFilter
     ? "条件に一致する商品がありません"
@@ -506,15 +498,23 @@ export default function PokekaPage() {
       {isUngraded && (
         <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <StorageSubTabs value={storageScope} onChange={handleScopeChange} />
-          {isOldScope && (
-            <button
-              type="button"
-              onClick={() => setIsAiPanelOpen(true)}
-              className="bis-btn bis-btn-sm bis-btn-secondary ml-auto"
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <Link
+              to="/bulk-import"
+              className="bis-btn bis-btn-sm bis-btn-secondary"
             >
-              AI生成
-            </button>
-          )}
+              Drive取込
+            </Link>
+            {isOldScope && (
+              <button
+                type="button"
+                onClick={() => setIsAiPanelOpen(true)}
+                className="bis-btn bis-btn-sm bis-btn-secondary"
+              >
+                AI生成
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -527,15 +527,9 @@ export default function PokekaPage() {
         </div>
       )}
 
-      {isUngraded && isCurrentScope && (
-        <div className="tab-fade">
-          <StorageScopePending />
-        </div>
-      )}
-
       {showsStorageList && (
         <div className="tab-fade space-y-3">
-          {isOldScope && pokecaLight.isRunning && (
+          {isOldScope && pokecaLight.isRunning && !pokecaLight.isHidden && (
             <PokecaLightProgressBar
               processed={lightProcessed}
               total={lightTotal}
@@ -561,6 +555,8 @@ export default function PokekaPage() {
           <StorageFilterBar
             searchValue={searchQuery}
             onSearchChange={handleSearchChange}
+            onSearchSubmit={handleSearchSubmit}
+            onSearchClear={handleSearchClear}
             boxValue={boxFilter}
             boxOptions={boxOptions}
             onBoxChange={handleBoxChange}
@@ -597,22 +593,6 @@ export default function PokekaPage() {
                 {loadState === "loading"
                   ? "読み込み中"
                   : "件数を取得できませんでした"}
-              </p>
-            )}
-            {selectedProducts.length > 0 && (
-              <p className="admin-meta text-foreground-500">
-                ／ 選択中{" "}
-                <span className="admin-numeric font-semibold text-foreground-950">
-                  {selectedProducts.length}
-                </span>{" "}
-                件
-                <button
-                  type="button"
-                  onClick={() => setSelectedIds(new Set())}
-                  className="ml-2 cursor-pointer whitespace-nowrap text-[12px] text-foreground-500 underline-offset-2 transition-colors hover:text-foreground-800 hover:underline"
-                >
-                  選択を解除
-                </button>
               </p>
             )}
           </div>
@@ -652,13 +632,13 @@ export default function PokekaPage() {
               products={pageItems}
               infoMap={infoMap}
               selectedIds={selectedIds}
-              allSelected={isAllPageSelected}
-              partlySelected={isPagePartlySelected}
-              disabled={pokecaLight.isStarting}
+              allSelected={selection.isAllPageSelected}
+              partlySelected={selection.isPagePartlySelected}
+              disabled={bulk.isAnyBulkBusy || pokecaLight.isStarting}
               detailLinkState={detailLinkState}
-              onToggle={toggleSelect}
-              onToggleAll={toggleSelectAll}
-              selectAllRef={selectAllRef}
+              onToggle={selection.toggleSelect}
+              onToggleAll={selection.toggleSelectAll}
+              selectAllRef={selection.selectAllRef}
             />
           )}
 
@@ -667,12 +647,33 @@ export default function PokekaPage() {
               page={page}
               totalPages={totalPages}
               count={filtered.length}
-              disabled={pokecaLight.isStarting}
+              disabled={bulk.isAnyBulkBusy || pokecaLight.isStarting}
               onPageChange={(next) => {
                 setPage(next);
                 window.scrollTo({ top: 0, behavior: "smooth" });
               }}
             />
+          )}
+
+          {/* 一括操作バー（商品一覧と同じ操作。スマホは画面下部に固定） */}
+          <ProductSelectionBar
+            selectedCount={selection.selectedCount}
+            disabled={bulk.isAnyBulkBusy || pokecaLight.isStarting}
+            onClearSelection={selection.clearSelection}
+          >
+            <ProductBulkActionButtons
+              bulk={bulk}
+              isTestMode={isTestMode}
+              onOpenAiPanel={
+                isOldScope ? () => setIsAiPanelOpen(true) : undefined
+              }
+              aiLabel="AI生成"
+            />
+          </ProductSelectionBar>
+
+          {/* 固定バーが一覧の最後やページ送りに重ならないよう余白を確保する */}
+          {selection.hasSelection && (
+            <div className="h-24 md:hidden" aria-hidden="true"></div>
           )}
 
           {errorMessage && loadState === "error" && (
@@ -723,6 +724,9 @@ export default function PokekaPage() {
         onRetryFailed={(productIds) => void handleRetryFailedLight(productIds)}
         onClose={() => setIsResultOpen(false)}
       />
+
+      {/* 一括公開・一括AI生成・アーカイブの確認と結果（商品一覧と同じ部品） */}
+      <ProductBulkDialogs bulk={bulk} isTestMode={isTestMode} />
     </AdminShell>
   );
 }

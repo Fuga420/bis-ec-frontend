@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AdminProductImage } from "@/pages/products/types";
 import BisImagePlaceholder from "@/components/base/BisImagePlaceholder";
+import { resizeImagesForUpload } from "@/lib/imageResize";
 
 export const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 export const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -96,6 +97,12 @@ export default function ImageEditor({
 
   const totalCount = items.length;
 
+  // 連続追加でも枚数の判定がずれないよう、最新の一覧を同期的に参照する。
+  const itemsRef = useRef<UnifiedImage[]>(items);
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
+
   // 保存済み（Driveのfile_id がある）画像だけがAI解析用に選べる。
   const selectableImages = items.filter(
     (item): item is Extract<UnifiedImage, { source: "existing" }> =>
@@ -120,7 +127,7 @@ export default function ImageEditor({
     blobUrlsRef.current = blobUrlsRef.current.filter((u) => u !== url);
   };
 
-  const addFiles = (fileList: FileList | null) => {
+  const addFiles = async (fileList: FileList | null) => {
     if (!fileList) return;
     setLocalError("");
 
@@ -135,26 +142,34 @@ export default function ImageEditor({
       return;
     }
 
-    const remaining = MAX_IMAGES - totalCount;
+    const remaining = MAX_IMAGES - itemsRef.current.length;
     if (remaining <= 0) {
       setLocalError("商品画像は最大20枚までです");
       return;
     }
 
-    const oversized = candidates.find((f) => f.size > MAX_IMAGE_SIZE);
+    // 送信前にリサイズする（失敗時は元のファイルがそのまま返る）。
+    const resized = await resizeImagesForUpload(candidates);
+
+    // サイズ上限の最終判定はリサイズ後のファイルに対して行う。
+    const oversized = resized.find((f) => f.size > MAX_IMAGE_SIZE);
     if (oversized) {
       setLocalError("1枚あたり5MBを超える画像は登録できません");
       return;
     }
 
-    const toAdd = candidates.slice(0, remaining).map((file) => ({
+    const current = itemsRef.current;
+    const available = MAX_IMAGES - current.length;
+    const toAdd = resized.slice(0, available).map((file) => ({
       source: "new" as const,
       id: generateClientId(),
       file,
       preview_url: createBlobUrl(file),
     }));
-    setItems((prev) => [...prev, ...toAdd]);
-    if (candidates.length > remaining) {
+    const nextItems = [...current, ...toAdd];
+    itemsRef.current = nextItems;
+    setItems(nextItems);
+    if (candidates.length > available) {
       setLocalError("商品画像は最大20枚までです");
     }
   };
@@ -303,7 +318,7 @@ export default function ImageEditor({
               </span>
 
               {/* 操作バー（常時表示） */}
-              <div className="absolute inset-x-0 bottom-0 flex h-6 items-stretch bg-black/60">
+              <div className="absolute inset-x-0 bottom-0 flex h-8 items-stretch bg-black/60 md:h-6">
                 <button
                   type="button"
                   onClick={() => moveLeft(idx)}

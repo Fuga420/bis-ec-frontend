@@ -9,6 +9,7 @@ import {
   cancelAiBatchScheduleViaApi,
   createAiBatchScheduleViaApi,
   createProductAiDraftBatchViaApi,
+  getAiBatchDetailViaApi,
   getAiBatchScheduleViaApi,
   getProductAiDraftBatchViaApi,
   listAiBatchRunsViaApi,
@@ -25,10 +26,14 @@ import type {
   AiBatchDisplayStatus,
   AiBatchItem,
   AiBatchItemStatus,
+  AiBatchLightRunDetail,
+  AiBatchLightRunItem,
+  AiBatchLightRunItemStatus,
   AiBatchOverallStatus,
   AiBatchProgressResponse,
   AiBatchRetryResponse,
   AiBatchRunListResponse,
+  AiBatchRunSummary,
   AiBatchScheduleDetailResponse,
   AiBatchScheduleListResponse,
 } from "@/pages/products/types";
@@ -904,4 +909,328 @@ export async function cancelAiBatchSchedule(
     throw new AiRelayError(info.message, info.code);
   }
   return data;
+}
+
+/**
+ * 実行履歴の1件がライト版（裏ストレージ向け）かどうか。
+ * バックエンド確定形状: execution_mode="lite"（通常版は "standard"）を推奨判別キーとし、
+ * 互換のため run_type="lite" / job_source="pokeca_raw_storage_lite" も受け付ける。
+ */
+export function isLightRunSummary(
+  run: Pick<AiBatchRunSummary, "run_type" | "job_source"> &
+    Partial<Pick<AiBatchRunSummary, "execution_mode">>
+): boolean {
+  if (!run) return false;
+  const mode = (run.execution_mode ?? "").trim().toLowerCase();
+  if (mode === "lite") return true;
+  if (mode === "standard") return false;
+  if (run.run_type === "lite" || run.run_type === "light") return true;
+  const source = (run.job_source ?? "").trim().toLowerCase();
+  return (
+    source === "lite" ||
+    source.includes("pokeca_raw_storage_lite") ||
+    source.includes("pokeca_light")
+  );
+}
+
+function toRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+function toArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function toCount(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return Math.max(0, Math.trunc(value));
+  }
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return Math.max(0, Math.trunc(parsed));
+  }
+  return null;
+}
+
+function firstCount(
+  sources: (Record<string, unknown> | null)[],
+  keys: string[]
+): number | null {
+  for (const source of sources) {
+    if (!source) continue;
+    for (const key of keys) {
+      const value = toCount(source[key]);
+      if (value !== null) return value;
+    }
+  }
+  return null;
+}
+
+/** 商品自身の status 文字列から、明細の状態を判定する。 */
+function normalizeLightRowStatus(raw: unknown): AiBatchLightRunItemStatus {
+  const status = asString(raw).trim().toLowerCase();
+  if (
+    status.startsWith("skipped") ||
+    status === "skip" ||
+    status === "excluded" ||
+    status === "cancelled"
+  ) {
+    return "skipped";
+  }
+  if (
+    status === "failed" ||
+    status === "failure" ||
+    status === "error" ||
+    status === "errored"
+  ) {
+    return "failed";
+  }
+  if (
+    status === "success" ||
+    status === "succeeded" ||
+    status === "completed" ||
+    status === "complete" ||
+    status === "done" ||
+    status === "ok" ||
+    status === "applied"
+  ) {
+    return "success";
+  }
+  return "pending";
+}
+
+function pickProductId(value: Record<string, unknown>): string {
+  return (
+    asString(value.product_id ?? value.productId ?? value.id).trim()
+  );
+}
+
+function pickProductName(value: Record<string, unknown>): string {
+  return asString(value.product_name ?? value.productName ?? value.name).trim();
+}
+
+function pickReason(value: Record<string, unknown>): string {
+  return asString(
+    value.error_message ??
+      value.reason ??
+      value.skip_reason ??
+      value.message ??
+      value.detail
+  ).trim();
+}
+
+/**
+ * GET /ai-batches/<batch_id> の応答を、履歴ダイアログ表示用の明細へ正規化する。
+ *
+ * 応答は `{success, items:[...]}` を基本に、`run` / `worker_state` / `data` 配下や
+ * フラット形式のゆれも受けられるようにする。items[].status は success / failed /
+ * skipped / pending を想定し、スキップ・失敗の理由は error_code / error_message から取る。
+ * 件数は実行全体の集計（processed_count / skipped_count）を優先する。
+ */
+export function normalizeAiBatchRunDetail(
+  payload: Record<string, unknown>,
+  fallbackRunKey: string
+): AiBatchLightRunDetail {
+  const dataRecord = toRecord(payload.data);
+  const root =
+    toRecord(payload.run) ??
+    toRecord(dataRecord?.run) ??
+    dataRecord ??
+    payload;
+  const worker =
+    toRecord(root.worker_state) ??
+    toRecord(payload.worker_state) ??
+    toRecord(dataRecord?.worker_state);
+
+  const items = [
+    ...toArray(root.items),
+    ...toArray(payload.items),
+    ...toArray(dataRecord?.items),
+    ...toArray(worker?.items),
+  ];
+  const skippedEntries = [
+    ...toArray(root.skipped_items),
+    ...toArray(payload.skipped_items),
+    ...toArray(dataRecord?.skipped_items),
+    ...toArray(worker?.skipped_items),
+  ];
+  const failureEntries = [
+    ...toArray(root.failed_items),
+    ...toArray(root.failures),
+    ...toArray(payload.failed_items),
+    ...toArray(dataRecord?.failed_items),
+    ...toArray(worker?.failed_items),
+    ...toArray(worker?.failures),
+  ];
+
+  // skipped_items を商品IDで引けるようにする（status が無い応答の補完に使う）
+  const skippedInfo = new Map<string, { name: string; reason: string }>();
+  skippedEntries.forEach((entry) => {
+    const item = toRecord(entry);
+    if (!item) return;
+    const productId = pickProductId(item);
+    if (!productId || skippedInfo.has(productId)) return;
+    skippedInfo.set(productId, {
+      name: pickProductName(item),
+      reason: pickReason(item) || "スキップ",
+    });
+  });
+
+  const rows = new Map<string, AiBatchLightRunItem>();
+  const order: string[] = [];
+  const addRow = (row: AiBatchLightRunItem) => {
+    if (!row.product_id || rows.has(row.product_id)) return;
+    rows.set(row.product_id, row);
+    order.push(row.product_id);
+  };
+
+  // 1. 商品別 items（商品自身の status を最優先。status が空のときだけ skipped_items を使う）
+  items.forEach((entry) => {
+    const item = toRecord(entry);
+    if (!item) return;
+    const productId = pickProductId(item);
+    if (!productId) return;
+    const rawStatus = item.status ?? item.state;
+    const hasRawStatus = asString(rawStatus).trim() !== "";
+    const skippedEntry = skippedInfo.get(productId);
+    addRow({
+      product_id: productId,
+      product_name: pickProductName(item) || skippedEntry?.name || "",
+      status: hasRawStatus
+        ? normalizeLightRowStatus(rawStatus)
+        : skippedEntry
+          ? "skipped"
+          : normalizeLightRowStatus(rawStatus),
+      reason: pickReason(item) || skippedEntry?.reason || "",
+    });
+  });
+
+  // 2. skipped_items（items に無い商品だけ追加。商品自身の status は上書きしない）
+  skippedEntries.forEach((entry) => {
+    const item = toRecord(entry);
+    if (!item) return;
+    const productId = pickProductId(item);
+    if (!productId || rows.has(productId)) return;
+    addRow({
+      product_id: productId,
+      product_name: pickProductName(item),
+      status: "skipped",
+      reason: pickReason(item) || "スキップ",
+    });
+  });
+
+  // 3. 失敗一覧（status が無い応答向けの補完。items がある商品は上書きしない）
+  failureEntries.forEach((entry) => {
+    const item = toRecord(entry);
+    if (!item) return;
+    const productId = pickProductId(item);
+    if (!productId || rows.has(productId)) return;
+    addRow({
+      product_id: productId,
+      product_name: pickProductName(item),
+      status: "failed",
+      reason: pickReason(item),
+    });
+  });
+
+  const rowList = order.map((id) => rows.get(id) as AiBatchLightRunItem);
+  const rowCount = (status: AiBatchLightRunItemStatus) =>
+    rowList.filter((row) => row.status === status).length;
+
+  const sources = [root, worker, payload];
+  // 確定形状: 明細には processed_count（処理済み）と skipped_count（スキップ）が分かれて返る。
+  // total_count が無い場合は「処理済み＋スキップ」を実行全体の対象件数とする。
+  const processed = firstCount(sources, [
+    "processed_count",
+    "processed",
+  ]);
+  const skippedCountRaw = firstCount(sources, [
+    "skipped_count",
+    "skip_count",
+  ]);
+  const total =
+    firstCount(sources, [
+      "total_count",
+      "total_target_products",
+      "total",
+      "target_count",
+      "eligible_count",
+    ]) ??
+    (processed != null || skippedCountRaw != null
+      ? (processed ?? 0) + (skippedCountRaw ?? 0)
+      : rowList.length);
+  const success =
+    firstCount(sources, [
+      "success_count",
+      "completed_count",
+      "succeeded_count",
+    ]) ?? rowCount("success");
+  const failed =
+    firstCount(sources, ["failed_count", "failure_count", "error_count"]) ??
+    rowCount("failed");
+  const skipped = skippedCountRaw ?? rowCount("skipped");
+  const pendingRaw = firstCount(sources, [
+    "pending_count",
+    "processing_count",
+  ]);
+  const pending =
+    pendingRaw ??
+    Math.max(0, total - success - failed - skipped);
+
+  return {
+    run_key:
+      asString(root.run_key ?? root.runKey ?? root.run_id).trim() ||
+      fallbackRunKey,
+    total_count: total,
+    success_count: success,
+    failed_count: failed,
+    skipped_count: skipped,
+    pending_count: pending,
+    processed_count: processed ?? Math.max(0, total - skipped),
+    items: rowList,
+  };
+}
+
+/**
+ * 実行履歴1件の明細を取得する（通常版・ライト版の両方）。
+ * 確定形状: 一覧（GET /ai-batch-runs）の各 run に含まれる batch_id を使い、
+ * GET /ai-batches/<batch_id> から明細を取得する。
+ * 失敗は成功扱いにせず例外にする。
+ */
+export async function getAiBatchRunDetail(
+  batchId: string,
+  fallbackRunKey = ""
+): Promise<AiBatchLightRunDetail> {
+  if (!PRODUCTS_READ_API_URL) {
+    throw new Error(
+      "実行履歴の明細を取得するには Cloud Run 商品APIの設定が必要です。"
+    );
+  }
+  if (!isBackendConnected()) {
+    throw new Error(
+      "バックエンド（Readdy Backend / SaaS Supabase）に接続されていません。管理者に接続を依頼してください。"
+    );
+  }
+  const id = (batchId ?? "").trim();
+  if (!id) {
+    throw new Error(
+      "この実行の明細を取得できませんでした（batch_id がありません）。"
+    );
+  }
+  const response = await getAiBatchDetailViaApi(id);
+  const data = await parseCloudRunBatchJson<Record<string, unknown>>(response);
+  if (!data) {
+    throw new Error(
+      `実行履歴の明細を取得できませんでした (HTTP ${response.status})。`
+    );
+  }
+  if (!response.ok || data.success === false) {
+    const info = extractRelayError(
+      data as { error?: string; message?: string; error_code?: string },
+      "実行履歴の明細を取得できませんでした。"
+    );
+    throw new AiRelayError(info.message, info.code);
+  }
+  return normalizeAiBatchRunDetail(data, fallbackRunKey || id);
 }

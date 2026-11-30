@@ -140,15 +140,22 @@ export function buildProductSpecItems(
 ): ProductSpecItem[] {
   const items: ProductSpecItem[] = [
     { label: "ブランド", value: product.brand ?? "" },
+  ];
+
+  // シリーズ名（セットの正式名称）は、値がある商品だけ表示する。
+  // 一括取込（数量管理）の確定時に設定される。
+  if (hasText(product.series_name ?? "")) {
+    items.push({ label: "シリーズ名", value: product.series_name ?? "" });
+  }
+
+  items.push({
     // 仕入台帳（オークション等）の商品番号。商品ID・メーカー品番・型番とは別項目。
     // 値を取得できていない（項目自体が無い）場合は、未設定と断定せず「—」にする。
-    {
-      label: "仕入台帳の商品番号",
-      value: product.auction_item_number ?? "",
-      emptyText:
-        typeof product.auction_item_number === "string" ? "未設定" : "—",
-    },
-  ];
+    label: "仕入台帳の商品番号",
+    value: product.auction_item_number ?? "",
+    emptyText:
+      typeof product.auction_item_number === "string" ? "未設定" : "—",
+  });
 
   // ポケモンカードは専用の pokemon_card.card_condition を状態として表示するため、
   // 共通の商品状態は表示しない（矛盾させない）。

@@ -8,6 +8,86 @@ import {
 /** 進捗のポーリング間隔（ライト版はバックグラウンド実行のため控えめにする）。 */
 export const POKECA_LIGHT_POLL_INTERVAL_MS = 5000;
 
+/**
+ * ライト版バーを閉じたジョブの識別子を保存するキー。
+ * 通常版の `ai_batch_run_dismissed_v2` と同じ考え方で、同じジョブでは再表示しない。
+ */
+export const POKECA_LIGHT_DISMISSED_KEY = "pokeca_light_run_dismissed_v1";
+const MAX_DISMISSED_RUNS = 50;
+
+/**
+ * ライト版ジョブの識別子候補（同じジョブを指す値をすべて返す）。
+ *
+ * ステータス取得のタイミングによって `run_id`（jobId）が含まれたり含まれなかったりするため、
+ * 1つに絞らず「取得できている識別子すべて」を候補として扱い、
+ * 閉じたときは候補を全部保存し、表示判定は候補のいずれかが一致したら閉じたとみなす。
+ * （例: 実行中は jobId 無しで `start:...` だけでも、完了後は `job:...` と一致する）
+ */
+export function buildPokecaLightRunKeys(
+  worker: PokecaLightWorkerState | null | undefined
+): string[] {
+  if (!worker) return [];
+  const keys: string[] = [];
+  if (worker.jobId) keys.push(`job:${worker.jobId}`);
+  if (worker.startedAt) keys.push(`start:${worker.startedAt}`);
+  if (worker.finishedAt) keys.push(`finish:${worker.finishedAt}`);
+  // 時刻・ジョブIDが一切返らない応答でも閉じた状態を保てるよう、対象商品の組み合わせを保険にする。
+  if (keys.length === 0 && worker.productIds.length > 0) {
+    keys.push(`ids:${worker.productIds.slice().sort().join("|")}`);
+  }
+  return keys;
+}
+
+/** 代表となる識別子（jobId 優先）。保存・表示の互換用。 */
+export function buildPokecaLightRunKey(
+  worker: PokecaLightWorkerState | null | undefined
+): string | null {
+  return buildPokecaLightRunKeys(worker)[0] ?? null;
+}
+
+function readDismissedRunKeys(): string[] {
+  try {
+    const raw = window.localStorage.getItem(POKECA_LIGHT_DISMISSED_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((value): value is string => typeof value === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** 保存済み識別子のいずれかと一致すれば「閉じたジョブ」。 */
+function isRunKeyDismissed(runKeys: string[]): boolean {
+  if (runKeys.length === 0) return false;
+  const stored = readDismissedRunKeys();
+  if (stored.length === 0) return false;
+  return runKeys.some((key) => stored.includes(key));
+}
+
+/** 表示中のジョブの識別子候補をすべて保存する。 */
+function persistDismissedRunKeys(runKeys: string[]): void {
+  if (runKeys.length === 0) return;
+  try {
+    const list = readDismissedRunKeys();
+    let changed = false;
+    for (const key of runKeys) {
+      if (!list.includes(key)) {
+        list.push(key);
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    window.localStorage.setItem(
+      POKECA_LIGHT_DISMISSED_KEY,
+      JSON.stringify(list.slice(-MAX_DISMISSED_RUNS))
+    );
+  } catch {
+    // 保存できなくても処理は継続する
+  }
+}
+
 export type PokecaLightStartResult = "started" | "already_running" | "failed";
 
 interface UsePokecaLightOptions {
@@ -44,6 +124,9 @@ export function usePokecaRawStorageAi({
   const wasRunningRef = useRef(false);
   const onFinishedRef = useRef(onFinished);
   const modeRef = useRef(isTestMode);
+  // 最後に取得成功したワーカー状態。
+  // 「×」を押した時点の状態（React state の反映待ちが起きうる）に依存せず識別子を保存するために使う。
+  const lastWorkerRef = useRef<PokecaLightWorkerState | null>(null);
 
   useEffect(() => {
     onFinishedRef.current = onFinished;
@@ -64,7 +147,11 @@ export function usePokecaRawStorageAi({
         return null;
       }
       setWorker(state);
+      lastWorkerRef.current = state;
       setErrorMessage("");
+      // 閉じたジョブ（識別子候補のいずれかが一致）は再表示しない。
+      // 新しいジョブなら識別子が変わるため表示する。
+      setIsHidden(isRunKeyDismissed(buildPokecaLightRunKeys(state)));
       return state;
     } catch (err) {
       setErrorMessage(
@@ -81,6 +168,7 @@ export function usePokecaRawStorageAi({
   // 画面表示時・モード切替時に進行中ジョブを復元する（別デバイスでも同じ表示になる）
   useEffect(() => {
     setWorker(null);
+    lastWorkerRef.current = null;
     setErrorMessage("");
     void refresh();
   }, [isTestMode, refresh]);
@@ -175,9 +263,12 @@ export function usePokecaRawStorageAi({
   );
 
   const dismiss = useCallback(() => {
+    // 表示中の run の識別子候補をすべて保存する（取得タイミングで jobId が増えても一致する）。
+    const current = worker ?? lastWorkerRef.current;
+    persistDismissedRunKeys(buildPokecaLightRunKeys(current));
     setIsHidden(true);
     setNoticeMessage("");
-  }, []);
+  }, [worker]);
 
   const clearNotice = useCallback(() => {
     setNoticeMessage("");

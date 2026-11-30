@@ -76,33 +76,41 @@ export default function ProductPagination({
           前へ
         </button>
 
-        {items.map((item, index) =>
-          item === "ellipsis" ? (
-            <span
-              key={`ellipsis-${index}`}
-              aria-hidden="true"
-              className="flex h-[34px] w-7 items-center justify-center text-[13px] text-foreground-400"
-            >
-              …
-            </span>
-          ) : (
-            <button
-              key={item}
-              type="button"
-              onClick={() => onPageChange(item)}
-              disabled={disabled}
-              aria-label={`${item}ページ目`}
-              aria-current={item === page ? "page" : undefined}
-              className={`inline-flex h-[34px] min-w-[34px] cursor-pointer items-center justify-center rounded-[7px] border px-2 text-[13px] font-medium tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-                item === page
-                  ? "border-foreground-950 bg-foreground-950 text-background-50"
-                  : "border-background-300 bg-white text-foreground-700 hover:bg-background-100"
-              }`}
-            >
-              {item}
-            </button>
-          )
-        )}
+        {/* スマートフォンでは番号を並べず、現在位置だけを表示する（横スクロールを出さない） */}
+        <span className="admin-meta px-1 sm:hidden">
+          <span className="admin-numeric font-semibold text-foreground-950">{page}</span>
+          <span className="text-foreground-400"> / {totalPages}</span>
+        </span>
+
+        <div className="hidden flex-wrap items-center justify-center gap-1.5 sm:flex">
+          {items.map((item, index) =>
+            item === "ellipsis" ? (
+              <span
+                key={`ellipsis-${index}`}
+                aria-hidden="true"
+                className="flex h-[34px] w-7 items-center justify-center text-[13px] text-foreground-400"
+              >
+                …
+              </span>
+            ) : (
+              <button
+                key={item}
+                type="button"
+                onClick={() => onPageChange(item)}
+                disabled={disabled}
+                aria-label={`${item}ページ目`}
+                aria-current={item === page ? "page" : undefined}
+                className={`inline-flex h-[34px] min-w-[34px] cursor-pointer items-center justify-center rounded-[7px] border px-2 text-[13px] font-medium tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                  item === page
+                    ? "border-foreground-950 bg-foreground-950 text-background-50"
+                    : "border-background-300 bg-white text-foreground-700 hover:bg-background-100"
+                }`}
+              >
+                {item}
+              </button>
+            )
+          )}
+        </div>
 
         <button
           type="button"

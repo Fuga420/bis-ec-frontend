@@ -123,7 +123,7 @@ export default function ProductProfilePanel({
         <button
           type="button"
           onClick={onStartEdit}
-          className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-background-300 bg-white px-3.5 text-[13px] font-medium text-foreground-700 transition-colors hover:bg-background-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400"
+          className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-background-300 bg-white px-3.5 text-[13px] font-medium text-foreground-700 transition-colors hover:bg-background-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400 sm:w-auto md:min-h-[36px]"
         >
           <i className="ri-edit-line w-4 h-4 flex items-center justify-center"></i>
           商品情報を編集

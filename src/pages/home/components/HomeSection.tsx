@@ -18,14 +18,14 @@ export default function HomeSection({
   children,
 }: HomeSectionProps) {
   return (
-    <section className="ui-card w-full rounded-lg px-4 py-4 md:px-5">
+    <section className="ui-card w-full rounded-lg px-4 py-3.5 md:px-5 md:py-4">
       <div className="flex items-center justify-between gap-3">
         <h2 className="bis-section-title">
           {title}
         </h2>
         {action}
       </div>
-      <div className="mt-4">{children}</div>
+      <div className="mt-3 md:mt-4">{children}</div>
     </section>
   );
 }

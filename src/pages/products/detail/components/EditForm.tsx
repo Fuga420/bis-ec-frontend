@@ -568,7 +568,7 @@ export default function EditForm({
           type="button"
           onClick={onCancel}
           disabled={saving}
-          className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-background-300 px-4 py-2 text-sm font-medium text-foreground-700 transition-colors hover:bg-background-100 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-background-300 px-4 py-2 text-sm font-medium text-foreground-700 transition-colors hover:bg-background-100 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0"
         >
           キャンセル
         </button>
@@ -576,7 +576,7 @@ export default function EditForm({
           type="button"
           onClick={handleSubmit}
           disabled={saving}
-          className="inline-flex min-w-[132px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-primary-500 px-4 py-2 text-sm font-bold text-background-50 transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex min-h-[44px] min-w-[132px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-primary-500 px-4 py-2 text-sm font-bold text-background-50 transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0"
         >
           {saving ? (
             <>

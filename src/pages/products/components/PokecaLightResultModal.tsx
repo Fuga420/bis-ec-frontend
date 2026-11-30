@@ -7,12 +7,15 @@ import {
   buildPokecaLightResultRows,
   countPokecaLightPrices,
   countPokecaLightResultRows,
-  pickFailedProductIds,
+  pickRetryProductIds,
   type PokecaLightResultRow,
 } from "@/pages/products/lib/pokecaLightResult";
 import PokecaLightResultRowView from "@/pages/products/components/PokecaLightResultRow";
 
-type ResultFilter = "all" | "success" | "failed";
+type ResultFilter = "all" | "success" | "failed" | "skipped";
+
+/** 商品別明細の上限（サーバーは直近500件までを返す） */
+const DETAIL_LIMIT = 500;
 
 interface PokecaLightResultModalProps {
   open: boolean;
@@ -120,7 +123,7 @@ export default function PokecaLightResultModal({
         : { known: 0, priced: 0, unpriced: 0 },
     [worker]
   );
-  const failedIds = useMemo(() => pickFailedProductIds(rows), [rows]);
+  const failedIds = useMemo(() => pickRetryProductIds(rows), [rows]);
 
   const visibleRows = useMemo(() => {
     if (filter === "all") return rows;
@@ -153,6 +156,7 @@ export default function PokecaLightResultModal({
     { key: "all", label: "すべて", count: counts.total },
     { key: "success", label: "成功", count: counts.success },
     { key: "failed", label: "失敗", count: counts.failed },
+    { key: "skipped", label: "スキップ", count: counts.skipped },
   ];
 
   const warning = errorMessage;
@@ -331,6 +335,12 @@ export default function PokecaLightResultModal({
           </span>
         </div>
 
+        <p className="shrink-0 border-b border-background-200 bg-background-50 px-4 py-1.5 text-[10px] leading-relaxed text-foreground-500 md:px-6">
+          上の件数は実行全体の集計、タブの件数は取得できた明細
+          （最大{DETAIL_LIMIT}件）に基づきます。明細が上限に達している場合、
+          タブの件数は実行全体の件数より少なく表示されます。
+        </p>
+
         {/* 商品別リスト */}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {visibleRows.length === 0 ? (
@@ -366,8 +376,8 @@ export default function PokecaLightResultModal({
                 isRunning
                   ? "実行中のジョブがあるため開始できません"
                   : failedIds.length === 0
-                    ? "再実行できる失敗商品がありません"
-                    : "失敗した商品のみライト版で再実行します"
+                    ? "再実行できる失敗・スキップ商品がありません"
+                    : "失敗・スキップした商品のみライト版で再実行します"
               }
               className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border border-background-300 bg-white px-3 text-[12px] font-semibold text-foreground-700 transition-colors hover:bg-background-100 disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -376,7 +386,7 @@ export default function PokecaLightResultModal({
               ) : (
                 <i className="ri-refresh-line flex h-3.5 w-3.5 items-center justify-center text-[13px]"></i>
               )}
-              失敗のみ再実行
+              失敗・スキップを再実行
               {failedIds.length > 0 && (
                 <span className="admin-numeric text-[11px] text-foreground-500">
                   {failedIds.length}

@@ -52,6 +52,9 @@ export interface AdminProductDetail {
   category: string;
   brand: string;
   product_name: string;
+  // 商品のシリーズ名（セットの正式名称）。一括取込（数量管理）の確定時に
+  // Gemini の推定、またはスタッフの入力で設定される。未設定は空文字。
+  series_name?: string;
   // GAS v108: 仕入台帳（オークション等）の商品番号。任意の文字列で、
   // 先頭ゼロ・ハイフンを保持する。未設定は ""。商品ID・メーカー品番・型番とは別項目。
   // 古い応答では項目自体が存在しないことがある（その場合は編集で送らない）。
@@ -60,6 +63,8 @@ export interface AdminProductDetail {
   purchase_price: number | null;
   planned_sale_price: number;
   storage_location: string;
+  // 数量管理商品の在庫数量。null / 未設定は従来の1点もの商品（数量を表示しない）。
+  stock_quantity?: number | null;
   description?: string;
   notes?: string;
   sneaker_sku?: string;
@@ -276,6 +281,8 @@ export interface AdminProduct {
   category: string;
   brand: string;
   product_name: string;
+  // 商品のシリーズ名（セットの正式名称）。未設定は空文字。
+  series_name?: string;
   // 一覧API（GAS GET ?mode=admin）が返す保存済みの英語タイトル。
   // 未作成の場合は空文字。スニーカーの先頭タイトル表示・名前順ソートと、
   // 一覧インライン編集（下書きのみ／update_product の translated_title）で使う。
@@ -285,6 +292,8 @@ export interface AdminProduct {
   purchase_price: number | null;
   planned_sale_price: number;
   storage_location: string;
+  // 数量管理商品の在庫数量。null / 未設定は従来の1点もの商品（数量を表示しない）。
+  stock_quantity?: number | null;
   sneaker_sku?: string;
   sneaker_size?: number | null;
   main_image_display_url: string;
@@ -480,7 +489,8 @@ export interface AiBatchScheduleListResponse {
   message?: string;
 }
 
-export type AiBatchRunType = "immediate" | "scheduled";
+// バックエンド確定形状: run_type は "lite"、execution_mode は "lite" / "standard"
+export type AiBatchRunType = "immediate" | "scheduled" | "light" | "lite";
 
 export interface AiBatchRunSummary {
   run_key: string;
@@ -488,6 +498,10 @@ export interface AiBatchRunSummary {
   schedule_id: string | null;
   batch_id: string | null;
   job_source: string;
+  /** 実行モード（"lite" = ライト版 / "standard" = 通常版）。ライト版判定の推奨キー */
+  execution_mode?: string | null;
+  /** ライト版ジョブの識別子（通常版では未設定） */
+  run_id?: string | null;
   overall_status: AiBatchOverallStatus;
   is_active: boolean;
   can_cancel: boolean;
@@ -508,8 +522,38 @@ export interface AiBatchRunSummary {
   processing_count: number;
   pending_count: number;
   excluded_count: number;
+  /** ライト版のスキップ件数（通常版では未設定） */
+  skipped_count?: number;
+  /** 処理済み件数（実行全体の集計） */
+  processed_count?: number;
   min_cost_markup_rate: number;
   dispatch_error_message?: string | null;
+}
+
+// ===== 実行履歴の商品別明細（GET /ai-batches/<batch_id>）=====
+export type AiBatchLightRunItemStatus =
+  | "success"
+  | "failed"
+  | "skipped"
+  | "pending";
+
+export interface AiBatchLightRunItem {
+  product_id: string;
+  product_name: string;
+  status: AiBatchLightRunItemStatus;
+  reason: string;
+}
+
+export interface AiBatchLightRunDetail {
+  run_key: string;
+  total_count: number;
+  success_count: number;
+  failed_count: number;
+  skipped_count: number;
+  pending_count: number;
+  /** 処理済み件数（実行全体の集計） */
+  processed_count?: number;
+  items: AiBatchLightRunItem[];
 }
 
 export interface AiBatchRunListResponse {

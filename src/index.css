@@ -1787,3 +1787,114 @@ textarea.bis-field {
 .is-test-dark .bis-field::placeholder {
   color: #8d98a6;
 }
+
+/* ========================================================================
+   レスポンシブ基盤（共通レイアウト）
+   ------------------------------------------------------------------------
+   ブレークポイントは Tailwind の既定値に合わせ、この3段だけを使う。
+     スマートフォン : 767px以下
+     タブレット     : 768〜1023px（md）
+     PC             : 1024px以上（lg）
+   端末名や User-Agent ではなく、表示領域の幅だけで切り替える。
+   画面ごとに新しいブレークポイントを定義しない。
+   ======================================================================== */
+
+/* iOS の文字サイズ自動拡大を抑止する（入力時にレイアウトが崩れるのを防ぐ） */
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+/* 本文領域は常に縮小可能にし、長い商品名・URLで横スクロールを出さない */
+.bis-main {
+  min-width: 0;
+}
+
+/* モーダル／ダイアログの共通枠。
+   画面の高さを超える場合は、パネル内だけをスクロールさせる
+   （オーバーレイ側は固定のまま。保存・キャンセルへ到達できる）。 */
+.bis-modal-panel {
+  box-sizing: border-box;
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* ドロワー表示中だけ本文の背景スクロールを止める（AdminNavDrawer が付与） */
+body.bis-scroll-locked {
+  overflow: hidden;
+}
+
+/* 商品画像のサムネイル一覧は、必ずカードの内側に収める。
+   広い画面では折り返して複数行に、狭い画面ではカード内の横スクロールにする
+   （下のメディアクエリで nowrap + overflow-x に切り替える）。
+   どちらの場合もカードの外や隣のパネルにはみ出さない。 */
+.bis-thumb-strip {
+  min-width: 0;
+  max-width: 100%;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* スマートフォン（767px以下）
+   タップ領域を44px程度確保する。ホバーでしか使えない操作を作らない。 */
+@media (max-width: 767px) {
+  .bis-btn,
+  .bis-btn-sm,
+  .product-header-action,
+  .product-header-cta,
+  .product-header-icon-btn {
+    min-height: 44px;
+  }
+
+  .product-header-icon-btn {
+    width: 44px;
+  }
+
+  .bis-icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* 一覧行のチェックボックスも指で押しやすい領域にする（見た目の箱は18pxのまま） */
+  .product-checkbox {
+    padding: 13px;
+  }
+
+  /* 入力欄は16pxにして、iOS のフォーカス時ズームを避ける。
+     見出し・本文の文字サイズは変更しない。 */
+  .bis-field,
+  .bis-field-search,
+  select.bis-field,
+  textarea.bis-field {
+    font-size: 16px;
+  }
+
+  /* モーダルは画面の高さいっぱいまで使い、内部をスクロールさせる */
+  .bis-modal-panel {
+    max-height: calc(100dvh - 1.5rem);
+  }
+
+  /* ヘッダーのページ名は、スマートフォンでは一段小さくして操作領域を確保する */
+  .bis-page-title {
+    font-size: 16px;
+  }
+
+  /* 商品詳細の管理タブ（販売管理 / 仕入・書類 / 出品チャネル）。
+     文字を切らずに指で押せる高さを確保する。横幅が足りないときだけ
+     タブ列が横スクロールする（ページ全体は横スクロールさせない）。 */
+  .bis-tab {
+    min-height: 44px;
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  /* 商品画像のサムネイルは横一列のスクロールで扱う（縦に何段も並べない） */
+  .bis-thumb-strip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch;
+  }
+}

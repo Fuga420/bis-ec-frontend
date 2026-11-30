@@ -273,10 +273,26 @@ export default function ProductRow({
   // 未設定のときは「—」ではなく何も表示しない。
   const conditionText = (product.condition ?? "").toString().trim();
 
-  // 商品名の下に置く補助情報バッジ（サイズ・Square連携・アーカイブ状態）。
+  // 数量管理商品（stock_quantity が NULL でない商品）だけ数量を表示する。
+  // 従来の1点もの商品は数量の項目自体を持たないため、表示は変わらない。
+  const stockQuantity =
+    product.stock_quantity == null ? null : product.stock_quantity;
+  const stockBadge =
+    stockQuantity == null ? null : (
+      <span className={`${badgeBase} st-muted`}>
+        <i className="ri-archive-2-line w-3 h-3 flex items-center justify-center text-xs"></i>
+        数量 {stockQuantity.toLocaleString("ja-JP")}
+      </span>
+    );
+
+  // 商品名の下に置く補助情報バッジ（サイズ・数量・Square連携・アーカイブ状態）。
   // すべて無い場合はバッジ行そのものを描画しない。
   const hasBadges = Boolean(
-    testBadge || sneakerSizeBadge || squareBadge || recordStatusBadge
+    testBadge ||
+      sneakerSizeBadge ||
+      stockBadge ||
+      squareBadge ||
+      recordStatusBadge
   );
 
   // 一覧行の編集（インライン編集）を開くボタン。
@@ -415,6 +431,7 @@ export default function ProductRow({
                   {squareBadge}
                   {testBadge}
                   {recordStatusBadge}
+                  {stockBadge}
                   {sneakerSizeBadge}
                 </div>
               )}
@@ -448,62 +465,68 @@ export default function ProductRow({
             </span>
           </div>
 
-          {/* モバイル（画像72pxで、デスクトップと同じ階層感を保つ） */}
-          <div className="flex items-center gap-3.5 px-4 py-3 lg:hidden">
-            <ProductThumbnail
-              src={product.main_image_display_url}
-              alt={name}
-              size="md"
-            />
-            <div className="min-w-0 flex-1">
-              <p
-                title={displayName}
-                className={`admin-title line-clamp-2 text-[14px] leading-[1.4] ${
-                  isNameMissing
-                    ? "font-medium text-foreground-500"
-                    : "font-semibold text-foreground-950"
-                }`}
-              >
-                {displayName}
-              </p>
-              <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] leading-[1.5] text-foreground-500">
-                {hasBrand && (
-                  <span className="max-w-[160px] truncate text-foreground-600">
-                    {brandText}
+          {/* モバイル（上段: 画像・商品名・商品ID・状態 / 下段: カテゴリ・販売予定価格）。
+              カードの情報部分だけがリンクで、チェックボックスは行の外側にあり誤操作しない。 */}
+          <div className="px-3 py-2.5 lg:hidden">
+            <div className="flex items-start gap-3">
+              <ProductThumbnail
+                src={product.main_image_display_url}
+                alt={name}
+                size="lg"
+              />
+              <div className="min-w-0 flex-1">
+                <p
+                  title={displayName}
+                  className={`admin-title line-clamp-2 text-[13.5px] leading-[1.4] ${
+                    isNameMissing
+                      ? "font-medium text-foreground-500"
+                      : "font-semibold text-foreground-950"
+                  }`}
+                >
+                  {displayName}
+                </p>
+                <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] leading-[1.5] text-foreground-500">
+                  {hasBrand && (
+                    <span className="max-w-[140px] truncate text-foreground-600">
+                      {brandText}
+                    </span>
+                  )}
+                  <span className="admin-numeric whitespace-nowrap">
+                    {product.product_id}
                   </span>
-                )}
-                <span className="admin-numeric whitespace-nowrap">
-                  {product.product_id}
-                </span>
-                <span className="admin-numeric whitespace-nowrap">
-                  {formatDate(product.created_at)}
-                </span>
-              </div>
-              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-                {/* 並び順は全画面で統一: 公開 → 在庫 → 照合 → 連携 → 補助情報 */}
-                {statusBadge}
-                {inventoryBadge}
-                <LedgerMatchCell
-                  status={ledgerMatch}
-                  loading={ledgerMatchLoading}
-                />
-                {squareBadge}
-                {testBadge}
-                {recordStatusBadge}
-                {sneakerSizeBadge}
+                  <span className="admin-numeric whitespace-nowrap text-foreground-400">
+                    {formatDate(product.created_at)}
+                  </span>
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  {/* 並び順は全画面で統一: 公開 → 在庫 → 照合 → 連携 → 補助情報 */}
+                  {statusBadge}
+                  {inventoryBadge}
+                  <LedgerMatchCell
+                    status={ledgerMatch}
+                    loading={ledgerMatchLoading}
+                  />
+                  {squareBadge}
+                  {testBadge}
+                  {recordStatusBadge}
+                  {stockBadge}
+                  {sneakerSizeBadge}
+                </div>
               </div>
             </div>
-            <div className="shrink-0 text-right">
-              <p
+            <div className="mt-1.5 flex items-baseline justify-between gap-2">
+              <span className="admin-meta truncate text-foreground-500">
+                {categoryLabel}
+              </span>
+              <span
                 className={`admin-numeric whitespace-nowrap ${
                   hasPrice
-                    ? "text-[16px] font-semibold text-foreground-950"
-                    : "text-[12px] font-normal text-foreground-400"
+                    ? "text-[14px] font-semibold text-foreground-950"
+                    : "text-[11.5px] font-normal text-foreground-400"
                 }`}
               >
                 {priceText}
-              </p>
-              <p className="mt-1 text-[12px] text-foreground-500">{categoryLabel}</p>
+              </span>
             </div>
           </div>
         </Link>

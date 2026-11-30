@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { resizeImagesForUpload } from "@/lib/imageResize";
 
 export const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 export const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -30,6 +31,12 @@ export default function ImageUpload({
   const [isDragging, setIsDragging] = useState(false);
   const [limitError, setLimitError] = useState("");
 
+  // 連続追加でも取りこぼさないよう、最新の選択内容を同期的に参照する。
+  const filesRef = useRef(files);
+  useEffect(() => {
+    filesRef.current = files;
+  }, [files]);
+
   const previews = useMemo(
     () => files.map((f) => URL.createObjectURL(f)),
     [files]
@@ -40,22 +47,28 @@ export default function ImageUpload({
     return () => urls.forEach((u) => URL.revokeObjectURL(u));
   }, [previews]);
 
-  const handleFiles = (fileList: FileList | null) => {
+  const handleFiles = async (fileList: FileList | null) => {
     if (!fileList) return;
     const accepted = Array.from(fileList).filter((f) =>
       f.type.startsWith("image/")
     );
     if (accepted.length === 0) return;
 
-    const remaining = MAX_IMAGES - files.length;
+    const remaining = MAX_IMAGES - filesRef.current.length;
     if (remaining <= 0) {
       setLimitError("商品画像は最大20枚までです");
       return;
     }
 
-    const next = [...files, ...accepted].slice(0, MAX_IMAGES);
+    // 送信前にリサイズする（失敗時は元のファイルがそのまま返る）。
+    // 形式・サイズの最終判定はリサイズ後のファイルに対して行う。
+    const resized = await resizeImagesForUpload(accepted);
+
+    const current = filesRef.current;
+    const next = [...current, ...resized].slice(0, MAX_IMAGES);
+    filesRef.current = next;
     onChange(next);
-    if (accepted.length > remaining) {
+    if (resized.length > MAX_IMAGES - current.length) {
       setLimitError("商品画像は最大20枚までです");
     } else {
       setLimitError("");
@@ -123,7 +136,7 @@ export default function ImageUpload({
                     ? `商品画像 ${index + 1} をAI解析対象から外す`
                     : `商品画像 ${index + 1} をAI解析対象にする`
                 }
-                className={`absolute right-0.5 top-0.5 flex h-4 min-w-4 cursor-pointer items-center justify-center rounded px-1 text-[9px] font-bold ${
+                className={`absolute right-0.5 top-0.5 flex h-6 min-w-6 cursor-pointer items-center justify-center rounded px-1 text-[10px] font-bold md:h-4 md:min-w-4 md:text-[9px] ${
                   selectedIndexes.includes(index)
                     ? "bg-primary-500 text-background-50"
                     : "bg-white/85 text-foreground-600 hover:bg-white"
@@ -141,12 +154,12 @@ export default function ImageUpload({
                 </span>
               )
             )}
-            <div className="absolute inset-x-0 bottom-0 flex items-center justify-end bg-black/40 px-0.5 py-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+            <div className="absolute inset-x-0 bottom-0 flex items-center justify-end bg-black/40 px-0.5 py-0.5 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100">
               {index !== 0 && (
                 <button
                   type="button"
                   onClick={() => setMainImage(index)}
-                  className="flex h-5 w-5 items-center justify-center rounded text-background-50 hover:bg-white/20"
+                  className="flex h-8 w-8 items-center justify-center rounded text-background-50 hover:bg-white/20 md:h-5 md:w-5"
                   title="メイン画像にする"
                 >
                   <i className="ri-star-line text-[10px]"></i>
@@ -155,7 +168,7 @@ export default function ImageUpload({
               <button
                 type="button"
                 onClick={() => removeImage(index)}
-                className="flex h-5 w-5 items-center justify-center rounded text-background-50 hover:bg-white/20"
+                className="flex h-8 w-8 items-center justify-center rounded text-background-50 hover:bg-white/20 md:h-5 md:w-5"
                 title="削除"
               >
                 <i className="ri-close-line text-[10px]"></i>

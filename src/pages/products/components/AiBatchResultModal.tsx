@@ -4,15 +4,19 @@ import { adminThemeClass } from "@/lib/adminTheme";
 import type {
   AiBatchDisplayItem,
   AiBatchDisplayStatus,
+  AiBatchLightRunDetail,
+  AiBatchLightRunItemStatus,
   AiBatchOverallStatus,
   AiBatchRunSummary,
 } from "@/pages/products/types";
 import {
   AI_BATCH_STATUS_LABELS,
   deriveAiBatchDisplayStatus,
+  isLightRunSummary,
   isTerminalBatchStatus,
 } from "@/pages/products/lib/aiBatch";
 import AiBatchResultRow from "@/pages/products/components/AiBatchResultRow";
+import AiBatchLightResultRow from "@/pages/products/components/AiBatchLightResultRow";
 import AiBatchRunSelector from "@/pages/products/components/AiBatchRunSelector";
 import AiBatchProgressSummary from "@/pages/products/components/AiBatchProgressSummary";
 
@@ -23,11 +27,16 @@ interface AiBatchResultModalProps {
   batchId: string | null;
   scheduleId: string | null;
   activeRunKey: string | null;
+  lightRunKey: string | null;
   scheduledAt: string | null;
   createdAt: string | null;
   canCancelSchedule: boolean;
   dispatchErrorMessage: string;
   runs: AiBatchRunSummary[];
+  runsError: string;
+  lightDetail: AiBatchLightRunDetail | null;
+  isLightLoading: boolean;
+  lightError: string;
   isPolling: boolean;
   isSubmitting: boolean;
   isCancelling: boolean;
@@ -40,6 +49,7 @@ interface AiBatchResultModalProps {
 }
 
 type ResultFilter = "all" | "success" | "failed" | "excluded" | "review";
+type LightResultFilter = "all" | "success" | "failed" | "skipped";
 
 function createEmptyCounts(): Record<AiBatchDisplayStatus, number> {
   return {
@@ -73,11 +83,16 @@ export default function AiBatchResultModal({
   batchId,
   scheduleId,
   activeRunKey,
+  lightRunKey,
   scheduledAt,
   createdAt,
   canCancelSchedule,
   dispatchErrorMessage,
   runs,
+  runsError,
+  lightDetail,
+  isLightLoading,
+  lightError,
   isPolling,
   isSubmitting,
   isCancelling,
@@ -90,10 +105,14 @@ export default function AiBatchResultModal({
 }: AiBatchResultModalProps) {
   const { isTestMode } = useOperatingMode();
   const [filter, setFilter] = useState<ResultFilter>("all");
+  const [lightFilter, setLightFilter] = useState<LightResultFilter>("all");
 
   // 開き直したとき・表示対象ジョブを切り替えたときは絞り込みを解除する（前回の絞り込みで商品が見えない誤解を防ぐ）
   useEffect(() => {
-    if (!open) setFilter("all");
+    if (!open) {
+      setFilter("all");
+      setLightFilter("all");
+    }
   }, [open, activeRunKey]);
 
   // モーダル表示中は背景のページスクロールを止める（モーダル内の結果リストだけをスクロールさせる）
@@ -113,6 +132,12 @@ export default function AiBatchResultModal({
     });
     return result;
   }, [items]);
+
+  // 選択中の履歴がライト版かどうか（ライト版は専用の明細を同じダイアログ内に表示する）
+  const selectedRun = runs.find((run) => run.run_key === activeRunKey) ?? null;
+  const isLightView =
+    Boolean(lightRunKey) ||
+    (selectedRun ? isLightRunSummary(selectedRun) : false);
 
   const total = items?.length ?? 0;
 
@@ -144,7 +169,9 @@ export default function AiBatchResultModal({
 
   // 実行履歴が無い（または表示できるジョブが無い）場合の空状態。
   // ヘッダーの入口からは常に開けるようにするため、専用の画面は増やさず同じモーダル内で扱う。
-  if (!items || items.length === 0) {
+  if (!isLightView && (!items || items.length === 0)) {
+    // 取得失敗と「履歴がまだない」を同じ表示にしない（エラー時は失敗と分かる文言にする）。
+    const loadFailed = Boolean(runsError || errorMessage);
     return (
       <div
         className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
@@ -173,16 +200,22 @@ export default function AiBatchResultModal({
           </div>
 
           <div className="px-6 py-9 text-center">
-            <i className="ri-list-check-2 mx-auto flex h-8 w-8 items-center justify-center text-[26px] text-foreground-300"></i>
+            <i
+              className={`mx-auto flex h-8 w-8 items-center justify-center text-[26px] ${
+                loadFailed ? "text-amber-500" : "text-foreground-300"
+              } ${loadFailed ? "ri-error-warning-line" : "ri-list-check-2"}`}
+            ></i>
             <p className="mt-2 text-[13px] font-medium text-foreground-800">
-              実行履歴はまだありません
+              {loadFailed ? "履歴を取得できませんでした" : "実行履歴はまだありません"}
             </p>
             <p className="mt-1 text-[12px] leading-relaxed text-foreground-500">
-              商品一覧で商品を選択し「一括AI生成」を実行すると、進捗・結果・実行履歴がここに表示されます。
+              {loadFailed
+                ? "通信状況を確認して、この画面を開き直してください。"
+                : "商品一覧で商品を選択し「一括AI生成」を実行すると、進捗・結果・実行履歴がここに表示されます。"}
             </p>
-            {errorMessage && (
-              <p className="mt-2 text-[11px] leading-relaxed text-amber-800">
-                {errorMessage}
+            {loadFailed && (runsError || errorMessage) && (
+              <p className="mt-2 break-words text-[11px] leading-relaxed text-amber-800">
+                {runsError || errorMessage}
               </p>
             )}
           </div>
@@ -192,6 +225,235 @@ export default function AiBatchResultModal({
               type="button"
               onClick={onClose}
               className="h-8 cursor-pointer whitespace-nowrap rounded-md border border-background-300 bg-white px-3.5 text-[12px] font-semibold text-foreground-700 transition-colors hover:bg-background-100"
+            >
+              閉じる
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (isLightView) {
+    const lightRows = lightDetail?.items ?? [];
+    const lightCounts: Record<AiBatchLightRunItemStatus, number> = {
+      success: 0,
+      failed: 0,
+      skipped: 0,
+      pending: 0,
+    };
+    lightRows.forEach((row) => {
+      lightCounts[row.status] += 1;
+    });
+    const visibleLightRows =
+      lightFilter === "all"
+        ? lightRows
+        : lightRows.filter((row) => row.status === lightFilter);
+    const lightStatus = selectedRun?.overall_status ?? null;
+    const lightStatusLabel = lightStatus
+      ? AI_BATCH_STATUS_LABELS[lightStatus]
+      : null;
+    const lightChipClass =
+      lightStatus === "processing" ||
+      lightStatus === "queued" ||
+      lightStatus === "starting"
+        ? "tone-ai"
+        : lightStatus === "completed"
+          ? "tone-success"
+          : lightStatus === "failed" ||
+              lightStatus === "partially_failed"
+            ? "tone-warning"
+            : "tone-neutral";
+    const lightChips: {
+      key: LightResultFilter;
+      label: string;
+      count: number;
+    }[] = [
+      { key: "all", label: "すべて", count: lightRows.length },
+      { key: "success", label: "成功", count: lightCounts.success },
+      { key: "failed", label: "失敗", count: lightCounts.failed },
+      { key: "skipped", label: "スキップ", count: lightCounts.skipped },
+    ];
+
+    return (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-label="AI生成の履歴・結果"
+      >
+        <div
+          className={`products-theme admin-font ${adminThemeClass(
+            isTestMode
+          )} flex max-h-[88vh] w-full max-w-[960px] flex-col overflow-hidden rounded-[10px] border border-background-200 bg-white`}
+        >
+          <div className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-background-200 px-6">
+            <div className="flex min-w-0 items-center gap-2">
+              <h3 className="admin-title min-w-0 truncate text-[15px] font-semibold leading-[1.4] text-foreground-950">
+                AI生成の履歴・結果
+              </h3>
+              <span className="inline-flex h-[20px] shrink-0 items-center rounded border border-background-300 px-1.5 text-[11px] font-medium leading-none text-foreground-600">
+                ライト版
+              </span>
+              {lightStatusLabel && (
+                <span className={`st-badge shrink-0 ${lightChipClass}`}>
+                  {lightStatusLabel}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="閉じる"
+              title="閉じる"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-[16px] leading-none text-foreground-400 transition-colors hover:bg-background-100 hover:text-foreground-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-200"
+            >
+              <i className="ri-close-line"></i>
+            </button>
+          </div>
+
+          <div className="shrink-0 border-b border-background-200 bg-background-50 px-6 py-3">
+            <AiBatchRunSelector
+              runs={runs}
+              activeRunKey={activeRunKey}
+              batchId={batchId}
+              scheduleId={scheduleId}
+              scheduledAt={scheduledAt}
+              createdAt={createdAt}
+              onSelectRun={onSelectRun}
+            />
+            {runsError && (
+              <p className="mt-2 break-words text-[11px] leading-relaxed text-amber-800">
+                実行履歴を取得できませんでした。{runsError}
+              </p>
+            )}
+            <div className="mt-3 border-t border-background-200/80 pt-3">
+              <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+                <div className="min-w-0">
+                  <p className="text-[11px] leading-none text-foreground-500">
+                    対象件数
+                  </p>
+                  <p className="admin-numeric mt-1 text-[17px] font-semibold leading-none text-foreground-950">
+                    {(lightDetail?.total_count ?? 0).toLocaleString("ja-JP")}
+                    <span className="ml-0.5 text-[11px] font-normal text-foreground-400">
+                      件
+                    </span>
+                  </p>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] leading-none text-foreground-500">
+                    成功
+                  </p>
+                  <p className="admin-numeric mt-1 text-[17px] font-semibold leading-none text-primary-700">
+                    {(lightDetail?.success_count ?? 0).toLocaleString("ja-JP")}
+                    <span className="ml-0.5 text-[11px] font-normal text-foreground-400">
+                      件
+                    </span>
+                  </p>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] leading-none text-foreground-500">
+                    失敗
+                  </p>
+                  <p
+                    className={`admin-numeric mt-1 text-[17px] font-semibold leading-none ${
+                      (lightDetail?.failed_count ?? 0) > 0
+                        ? "text-amber-700"
+                        : "text-foreground-950"
+                    }`}
+                  >
+                    {(lightDetail?.failed_count ?? 0).toLocaleString("ja-JP")}
+                    <span className="ml-0.5 text-[11px] font-normal text-foreground-400">
+                      件
+                    </span>
+                  </p>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] leading-none text-foreground-500">
+                    スキップ
+                  </p>
+                  <p className="admin-numeric mt-1 text-[17px] font-semibold leading-none text-foreground-950">
+                    {(lightDetail?.skipped_count ?? 0).toLocaleString("ja-JP")}
+                    <span className="ml-0.5 text-[11px] font-normal text-foreground-400">
+                      件
+                    </span>
+                  </p>
+                </div>
+              </div>
+              {lightError && (
+                <p className="mt-2 break-words text-[11px] leading-relaxed text-amber-800">
+                  {lightError}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-background-200 px-6 py-2">
+            {lightChips.map((chip) => {
+              const active = lightFilter === chip.key;
+              const isFailedChip = chip.key === "failed" && chip.count > 0;
+              return (
+                <button
+                  key={chip.key}
+                  type="button"
+                  onClick={() => setLightFilter(chip.key)}
+                  aria-pressed={active}
+                  className={`h-7 cursor-pointer whitespace-nowrap rounded-md border px-2.5 text-[11px] transition-colors ${
+                    active
+                      ? isFailedChip
+                        ? "border-amber-300 bg-amber-50 font-medium text-amber-800"
+                        : "border-primary-300 bg-primary-50 font-medium text-primary-700"
+                      : "border-background-200 bg-white text-foreground-600 hover:bg-background-50"
+                  }`}
+                >
+                  {chip.label}
+                  <span className="admin-numeric ml-1 text-foreground-400">
+                    {chip.count}
+                  </span>
+                </button>
+              );
+            })}
+            <span className="admin-numeric ml-auto whitespace-nowrap text-[10px] leading-none text-foreground-400">
+              {visibleLightRows.length}件を表示
+            </span>
+          </div>
+
+          <p className="shrink-0 border-b border-background-200 bg-background-50 px-6 py-1.5 text-[10px] leading-relaxed text-foreground-500">
+            上の件数は実行全体の集計、タブの件数は取得できた明細（最大500件）に基づきます。
+            明細が上限に達している場合、タブの件数は実行全体の件数より少なく表示されます。
+          </p>
+
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            {isLightLoading && !lightDetail ? (
+              <p className="flex items-center justify-center gap-1.5 px-6 py-10 text-center text-[12px] text-foreground-500">
+                <i className="ri-loader-4-line flex h-4 w-4 animate-spin items-center justify-center text-[15px]"></i>
+                明細を読み込み中です
+              </p>
+            ) : lightError && !lightDetail ? (
+              <p className="break-words px-6 py-10 text-center text-[12px] leading-relaxed text-amber-800">
+                この実行の明細を取得できませんでした。{lightError}
+              </p>
+            ) : visibleLightRows.length === 0 ? (
+              <p className="px-6 py-10 text-center text-[12px] text-foreground-500">
+                {lightRows.length === 0
+                  ? "この実行の商品別明細はまだありません。"
+                  : "該当する商品はありません。"}
+              </p>
+            ) : (
+              visibleLightRows.map((row) => (
+                <AiBatchLightResultRow key={row.product_id} row={row} />
+              ))
+            )}
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-background-200 px-6 py-3">
+            <p className="min-w-0 flex-1 text-[10px] leading-relaxed text-foreground-400">
+              ライト版の実行結果です。閉じても結果は保持され、いつでもこの画面から再確認できます。
+            </p>
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-8 cursor-pointer whitespace-nowrap rounded-md bg-primary-500 px-3.5 text-[12px] font-semibold text-white transition-colors hover:bg-primary-600"
             >
               閉じる
             </button>

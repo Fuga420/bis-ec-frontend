@@ -11,9 +11,6 @@ import type {
 // MVP既定の1ページあたり件数（契約の既定値・上限値に合わせる）。
 export const PRODUCT_LIST_PAGE_SIZE = 50;
 
-// 連続入力による通信を防ぐ検索のデバウンス時間。
-const SEARCH_DEBOUNCE_MS = 400;
-
 // 「全件を選択」などでページ送りするときの取得件数と上限ページ。
 // 一覧APIの page_size 上限（100）を使い、通信回数を減らす。
 // 上限は無限ループ防止の安全弁で、通常運用（数千件規模）では到達しない。
@@ -55,7 +52,8 @@ interface UseProductListParams {
  * - 検索・カテゴリ・公開状態・在庫状態・台帳状態・並び順はすべてGETパラメータでAPIへ送る。
  *   ブラウザ側で取得済み商品を再検索・再ソートはしない。
  * - 件数・ページングは応答の count / total_pages をそのまま使う（全件取得しない）。
- * - 検索入力はデバウンスし、古い応答が新しい結果を上書きしないよう通番でガードする。
+ * - 検索は画面側で確定した値だけを受け取る（入力中は条件が変わらないため、
+ *   デバウンス待ちを挟まずに取得する）。
  *
  * 互換対応（暫定）:
  * - GAS本番がまだ v2（ページ分割非対応）の場合、新パラメータを渡すと 0 件が返ることがある。
@@ -83,19 +81,9 @@ export function useProductList({
   );
   const [page, setPage] = useState(initialState?.page ?? 1);
 
-  // 検索入力のデバウンス値。入力中の連続通信を防ぐ。
-  // 復元時は入力済みの検索文字列から始め、余分な取得を発生させない。
-  const [debouncedSearch, setDebouncedSearch] = useState(
-    (initialState?.filter?.search ?? "").trim()
-  );
-  useEffect(() => {
-    const trimmed = filter.search.trim();
-    const timer = window.setTimeout(
-      () => setDebouncedSearch(trimmed),
-      SEARCH_DEBOUNCE_MS
-    );
-    return () => window.clearTimeout(timer);
-  }, [filter.search]);
+  // 検索語は「検索ボタン／Enter で確定した値」だけが filter.search に入る。
+  // 入力中は filter が変わらないため、ここでの待ち合わせは行わない。
+  const appliedSearch = filter.search.trim();
 
   // タブ（通常／アーカイブ）やモード（通常／テスト）を切り替えた際のスコープ変化追跡。
   const prevScopeRef = useRef({ isArchived, isTestMode });
@@ -112,7 +100,7 @@ export function useProductList({
       params.set("mode", "admin");
       params.set("page", String(pageNumber));
       params.set("page_size", String(pageSize));
-      params.set("search", debouncedSearch);
+      params.set("search", appliedSearch);
       params.set("category", filter.category || "all");
       params.set("publish_status", filter.publishStatus || "all");
       params.set("inventory_status", filter.inventoryStatus || "all");
@@ -127,7 +115,7 @@ export function useProductList({
       return params;
     },
     [
-      debouncedSearch,
+      appliedSearch,
       filter.category,
       filter.publishStatus,
       filter.inventoryStatus,

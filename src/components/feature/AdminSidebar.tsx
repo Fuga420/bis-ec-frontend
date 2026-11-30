@@ -14,6 +14,8 @@ import {
   type AdminNavSubItem,
 } from "./adminNav";
 import { useSidebarCounts, type SidebarCounts } from "./useSidebarCounts";
+import { useRunningBulkImports } from "./useRunningBulkImports";
+import SidebarBulkImportStatusRow from "./SidebarBulkImportStatusRow";
 
 /** 折りたたみ時の幅（64px）／展開時の幅（248px） */
 const SIDEBAR_WIDTH_EXPANDED = "w-[248px]";
@@ -291,6 +293,8 @@ function SidebarStatusCards({
 }) {
   const { isTestMode } = useOperatingMode();
   const aiBatch = useAiBatch();
+  // 実行中の一括取込ジョブ（無いときは null か空配列）。
+  const runningBulkImports = useRunningBulkImports();
 
   const activeRun = aiBatch.runs.find((run) => run.is_active) ?? null;
   const currentStatus =
@@ -338,6 +342,12 @@ function SidebarStatusCards({
                 : "実行中の処理なし"}
             </span>
           </div>
+          {runningBulkImports && runningBulkImports.length > 0 && (
+            <SidebarBulkImportStatusRow
+              jobs={runningBulkImports}
+              onNavigate={onNavigate}
+            />
+          )}
         </div>
       </div>
 
@@ -435,9 +445,9 @@ export function AdminSidebar({
       }`}
     >
       <div className="flex h-full min-h-0 flex-col px-3 pb-3 pt-4">
-        {/* 開閉コントロール（展開時は右寄せ、折りたたみ時は中央） */}
+        {/* 開閉コントロール（展開時は右寄せ、折りたたみ時は中央／常に画面内に残す） */}
         <div
-          className={`flex h-8 shrink-0 items-center ${
+          className={`flex h-9 shrink-0 items-center ${
             expanded ? "justify-end" : "justify-center"
           }`}
         >
@@ -447,21 +457,13 @@ export function AdminSidebar({
             onClick={onToggle}
             aria-expanded={expanded}
             aria-controls="admin-sidebar-nav"
-            aria-label={
-              expanded
-                ? "サイドナビゲーションを折りたたむ"
-                : "サイドナビゲーションを展開"
-            }
-            title={expanded ? "折りたたむ" : "ナビゲーションを展開"}
-            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[10px] text-[#737373] transition-colors hover:bg-[#EBEBED] hover:text-[#111111] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A3A3A3]/60"
+            aria-label={expanded ? "サイドバーを閉じる" : "サイドバーを開く"}
+            title={expanded ? "サイドバーを閉じる" : "サイドバーを開く"}
+            className="group flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-[10px] bg-transparent text-[#737373] transition-colors hover:bg-[#EBEBED] hover:text-[#111111] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A3A3A3]/60"
           >
             <i
               aria-hidden="true"
-              className={`${
-                expanded
-                  ? "ri-arrow-left-double-line"
-                  : "ri-arrow-right-double-line"
-              } flex h-4 w-4 items-center justify-center text-[16px]`}
+              className="ri-layout-left-line flex h-[18px] w-[18px] items-center justify-center text-[18px] leading-none"
             ></i>
           </button>
         </div>
@@ -522,18 +524,89 @@ export function AdminNavDrawer({
   const { isTestMode } = useOperatingMode();
   const counts = useSidebarCounts(isTestMode);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  // close 関数は毎回の描画で新しくなるため、ref に逃がして
+  // 「開いている間だけ」エフェクトが動くようにする（フォーカスの取り合いを防ぐ）
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      onClose();
+    if (!open) return undefined;
+
+    // 開いた要素（ヘッダーのメニューボタン）へ、閉じたときにフォーカスを戻す
+    const restoreTarget =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+
+    // 背面の本文がドロワー越しにスクロールしないよう、表示中だけスクロールを止める。
+    // スクロールバーが消える分のずれは右パディングで補正する。
+    const scrollbarWidth =
+      window.innerWidth - document.documentElement.clientWidth;
+    const prevPaddingRight = document.body.style.paddingRight;
+    document.body.classList.add("bis-scroll-locked");
+    if (scrollbarWidth > 0) {
+      document.body.style.paddingRight = `${scrollbarWidth}px`;
+    }
+
+    const focusablesInDialog = (): HTMLElement[] => {
+      const root = dialogRef.current;
+      if (!root) return [];
+      return Array.from(
+        root.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      );
     };
+
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      // フォーカスをドロワー内に保つ（背後の要素へ抜けない）
+      const items = focusablesInDialog();
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      const inside = dialogRef.current?.contains(active as Node) ?? false;
+      if (event.shiftKey && (!inside || active === first)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (!inside || active === last)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    // タブレット↔PC に幅が変わったら、PCではドロワーを閉じる
+    // （デスクトップは左サイドバーの開閉で操作するため）
+    const desktopQuery = window.matchMedia("(min-width: 1024px)");
+    const handleBreakpoint = () => {
+      if (desktopQuery.matches) onCloseRef.current();
+    };
+
     document.addEventListener("keydown", handleKeyDown);
-    // 開いた直後は閉じる操作にフォーカスを移す
+    desktopQuery.addEventListener("change", handleBreakpoint);
     closeButtonRef.current?.focus();
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [open, onClose]);
+
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      desktopQuery.removeEventListener("change", handleBreakpoint);
+      document.body.classList.remove("bis-scroll-locked");
+      document.body.style.paddingRight = prevPaddingRight;
+      // 遷移などで要素が消えている場合はフォーカスを移さない
+      if (restoreTarget && document.contains(restoreTarget)) {
+        restoreTarget.focus({ preventScroll: true });
+      }
+    };
+  }, [open]);
 
   if (!open) return null;
 
@@ -547,10 +620,11 @@ export function AdminNavDrawer({
         className="absolute inset-0 h-full w-full cursor-default bg-black/30"
       ></button>
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="管理画面のメニュー"
-        className="absolute left-0 top-0 flex h-full w-[248px] max-w-[85vw] flex-col border-r border-[#E4E4E7] bg-[#F4F4F5]"
+        className="absolute left-0 top-0 flex h-[100dvh] max-h-[100dvh] w-[248px] max-w-[85vw] flex-col border-r border-[#E4E4E7] bg-[#F4F4F5]"
       >
         <div className="flex h-12 shrink-0 items-center justify-between px-3">
           <span className="text-[11px] font-medium leading-none tracking-[0.08em] text-[#A3A3A3]">
@@ -566,7 +640,7 @@ export function AdminNavDrawer({
             <i aria-hidden="true" className="ri-close-line text-[16px]"></i>
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-1">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-1">
           <SidebarNav
             expanded
             counts={counts}

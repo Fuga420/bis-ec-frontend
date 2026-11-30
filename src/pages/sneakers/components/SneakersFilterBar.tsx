@@ -1,4 +1,6 @@
+import { useState } from "react";
 import ProductSearchField from "@/pages/products/components/ProductSearchField";
+import MobileFilterSheet from "@/components/feature/MobileFilterSheet";
 import {
   INVENTORY_STATUS_LABELS,
   PUBLISH_STATUS_LABELS,
@@ -7,6 +9,10 @@ import {
 interface SneakersFilterBarProps {
   search: string;
   onSearchChange: (next: string) => void;
+  /** 検索の確定（検索ボタン・Enter）。入力中は呼ばれない。 */
+  onSearchSubmit: () => void;
+  /** 検索のクリア（その場で未検索＝全件表示に戻す） */
+  onSearchClear: () => void;
   publishStatus: string;
   onPublishStatusChange: (next: string) => void;
   inventoryStatus: string;
@@ -15,10 +21,12 @@ interface SneakersFilterBarProps {
   disabled?: boolean;
 }
 
+type FilterOption = { value: string; label: string };
+
 // 表示する選択肢は既存データに実在するステータスだけにする。
 // ブランド・サイズ・コンディションは一覧APIに絞り込みパラメータが無いため、
 // 操作できるように見えるだけのダミーのセレクトは置かない（ブランドは検索で拾える）。
-const PUBLISH_OPTIONS: Array<{ value: string; label: string }> = [
+const PUBLISH_OPTIONS: FilterOption[] = [
   { value: "", label: "すべての公開状態" },
   ...Object.entries(PUBLISH_STATUS_LABELS).map(([value, label]) => ({
     value,
@@ -26,7 +34,7 @@ const PUBLISH_OPTIONS: Array<{ value: string; label: string }> = [
   })),
 ];
 
-const INVENTORY_OPTIONS: Array<{ value: string; label: string }> = [
+const INVENTORY_OPTIONS: FilterOption[] = [
   { value: "", label: "すべての在庫状態" },
   ...Object.entries(INVENTORY_STATUS_LABELS).map(([value, label]) => ({
     value,
@@ -34,16 +42,20 @@ const INVENTORY_OPTIONS: Array<{ value: string; label: string }> = [
   })),
 ];
 
+const FIELD_LABEL_CLASS = "mb-1 block text-[12px] leading-none text-foreground-500";
+
 /**
  * Sneakersページの検索・絞り込み。
  *
- * 検索欄を最も広く取り、公開状態・在庫状態は同じ幅の控えめなセレクトにする。
- * 画面幅が狭いときは検索が1段目、セレクトが2段目に並び、片方だけが
- * 不自然に大きくならないようにしている。
+ * PC（768px以上）は検索欄＋公開状態・在庫状態のセレクトを横並びにし、
+ * スマートフォン（767px以下）は検索欄を横幅いっぱいに置き、
+ * セレクトは「絞り込み」ボタンから開くパネルにまとめる。
  */
 export default function SneakersFilterBar({
   search,
   onSearchChange,
+  onSearchSubmit,
+  onSearchClear,
   publishStatus,
   onPublishStatusChange,
   inventoryStatus,
@@ -53,60 +65,123 @@ export default function SneakersFilterBar({
 }: SneakersFilterBarProps) {
   const hasFilter =
     search.trim() !== "" || publishStatus !== "" || inventoryStatus !== "";
-  const selectClass =
-    "bis-field w-[calc(50%-0.25rem)] min-w-0 sm:w-[168px] shrink-0";
+  const [isSheetOpen, setIsSheetOpen] = useState(false);
+  const activeFilterCount = [publishStatus, inventoryStatus].filter(
+    (entry) => entry !== ""
+  ).length;
+  const selectClass = "bis-field min-w-0 w-full md:w-[168px]";
+
+  const renderSelect = (
+    ariaLabel: string,
+    current: string,
+    onSelect: (next: string) => void,
+    options: FilterOption[],
+    className: string
+  ) => (
+    <select
+      value={current}
+      disabled={disabled}
+      onChange={(event) => onSelect(event.target.value)}
+      aria-label={ariaLabel}
+      className={className}
+    >
+      {options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  );
 
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-2">
-      {/* 検索欄：最も広い入力欄（商品名・商品ID・ブランドは既存APIの検索対象） */}
-      <div className="w-full min-w-0 sm:w-auto sm:min-w-[240px] sm:flex-1 lg:max-w-[480px]">
-        <ProductSearchField
-          value={search}
-          onChange={onSearchChange}
-          placeholder="商品名・商品ID・ブランドで検索"
-          ariaLabel="スニーカーを検索"
-          disabled={disabled}
-        />
-      </div>
+    <div className="mb-3 w-full">
+      <div className="flex flex-wrap items-center gap-2">
+        {/* 検索欄：最も広い入力欄（商品名・商品ID・ブランドは既存APIの検索対象） */}
+        <div className="w-full min-w-0 md:w-auto md:min-w-[240px] md:flex-1 lg:max-w-[480px]">
+          <ProductSearchField
+            value={search}
+            onChange={onSearchChange}
+            onSubmit={onSearchSubmit}
+            onClear={onSearchClear}
+            placeholder="商品名・商品ID・ブランドで検索"
+            ariaLabel="スニーカーを検索"
+            disabled={disabled}
+          />
+        </div>
 
-      <select
-        value={publishStatus}
-        disabled={disabled}
-        onChange={(e) => onPublishStatusChange(e.target.value)}
-        aria-label="公開状態で絞り込み"
-        className={selectClass}
-      >
-        {PUBLISH_OPTIONS.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-
-      <select
-        value={inventoryStatus}
-        disabled={disabled}
-        onChange={(e) => onInventoryStatusChange(e.target.value)}
-        aria-label="在庫状態で絞り込み"
-        className={selectClass}
-      >
-        {INVENTORY_OPTIONS.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-
-      {hasFilter && (
+        {/* スマートフォン: セレクトは常時並べず、パネルから開く */}
         <button
           type="button"
-          onClick={onClear}
+          onClick={() => setIsSheetOpen(true)}
           disabled={disabled}
-          className="bis-btn bis-btn-ghost whitespace-nowrap sm:ml-auto"
+          aria-expanded={isSheetOpen}
+          className="bis-btn bis-btn-secondary w-full md:hidden"
         >
-          条件をクリア
+          <i className="ri-filter-3-line"></i>
+          絞り込み
+          {activeFilterCount > 0 && (
+            <span className="admin-numeric font-semibold">
+              {activeFilterCount}
+            </span>
+          )}
         </button>
-      )}
+
+        <div className="hidden w-full flex-wrap items-center gap-2 md:flex md:w-auto">
+          {renderSelect(
+            "公開状態で絞り込み",
+            publishStatus,
+            onPublishStatusChange,
+            PUBLISH_OPTIONS,
+            selectClass
+          )}
+          {renderSelect(
+            "在庫状態で絞り込み",
+            inventoryStatus,
+            onInventoryStatusChange,
+            INVENTORY_OPTIONS,
+            selectClass
+          )}
+
+          {hasFilter && (
+            <button
+              type="button"
+              onClick={onClear}
+              disabled={disabled}
+              className="bis-btn bis-btn-ghost whitespace-nowrap md:ml-auto"
+            >
+              条件をクリア
+            </button>
+          )}
+        </div>
+      </div>
+
+      <MobileFilterSheet
+        open={isSheetOpen}
+        onClose={() => setIsSheetOpen(false)}
+        activeCount={activeFilterCount}
+        onClear={onClear}
+      >
+        <label className="block">
+          <span className={FIELD_LABEL_CLASS}>公開状態</span>
+          {renderSelect(
+            "公開状態で絞り込み",
+            publishStatus,
+            onPublishStatusChange,
+            PUBLISH_OPTIONS,
+            "bis-field w-full"
+          )}
+        </label>
+        <label className="block">
+          <span className={FIELD_LABEL_CLASS}>在庫状態</span>
+          {renderSelect(
+            "在庫状態で絞り込み",
+            inventoryStatus,
+            onInventoryStatusChange,
+            INVENTORY_OPTIONS,
+            "bis-field w-full"
+          )}
+        </label>
+      </MobileFilterSheet>
     </div>
   );
 }

@@ -44,17 +44,28 @@ const SUCCESS_STATUSES = new Set([
 const FAILED_STATUSES = new Set(["failed", "failure", "error", "errored"]);
 const SKIPPED_STATUSES = new Set(["skipped", "skip", "excluded", "cancelled"]);
 
+/**
+ * 商品自身のステータスを優先して結果を判定する。
+ *
+ * - `skipped_existing_content` / `skipped_locked` など `skipped` で始まる値はスキップ
+ * - `failed` 系の値は失敗
+ * - 失敗一覧（failures[]）に載っているだけでは失敗と断定しない
+ *   （サーバーが status を返している場合はその値を優先する）
+ */
 function resolveStatus(
   rawStatus: string,
   hasInfo: boolean,
   hasFailure: boolean,
   isFinished: boolean
 ): PokecaLightResultStatus {
-  if (hasFailure) return "failed";
   const status = rawStatus.trim().toLowerCase();
+  if (status.startsWith("skipped") || SKIPPED_STATUSES.has(status)) {
+    return "skipped";
+  }
   if (FAILED_STATUSES.has(status)) return "failed";
-  if (SKIPPED_STATUSES.has(status)) return "skipped";
   if (SUCCESS_STATUSES.has(status)) return "success";
+  // status が無い応答のみ、失敗一覧への掲載で失敗と判定する。
+  if (hasFailure) return "failed";
   if (status !== "") return "pending";
   // ステータス文字列が無い場合、完了済みジョブで商品別情報が返っていれば処理済みとみなす
   if (hasInfo && isFinished) return "success";
@@ -78,6 +89,9 @@ export function buildPokecaLightResultRows(
   const failureMap = new Map(
     worker.failures.map((failure) => [failure.product_id, failure])
   );
+  const skippedMap = new Map(
+    (worker.skippedItems ?? []).map((skipped) => [skipped.product_id, skipped])
+  );
   const productMap = new Map(products.map((product) => [product.product_id, product]));
 
   const orderedIds: string[] = [];
@@ -92,6 +106,7 @@ export function buildPokecaLightResultRows(
   worker.productIds.forEach(pushId);
   worker.items.forEach((item) => pushId(item.product_id));
   worker.failures.forEach((failure) => pushId(failure.product_id));
+  (worker.skippedItems ?? []).forEach((skipped) => pushId(skipped.product_id));
 
   const isFinished =
     worker.status === "completed" || worker.status === "failed";
@@ -99,6 +114,7 @@ export function buildPokecaLightResultRows(
   return orderedIds.map((productId) => {
     const info = infoMap.get(productId);
     const failure = failureMap.get(productId);
+    const skipped = skippedMap.get(productId);
     const hasInfo = Boolean(
       info &&
         (info.cardName ||
@@ -109,12 +125,16 @@ export function buildPokecaLightResultRows(
 
     const errorMessage =
       (failure?.error_message ?? "").trim() ||
+      (skipped?.reason ?? "").trim() ||
       (info?.errorMessage ?? "").trim();
 
     const product = productMap.get(productId);
     const resolvedPrice = product
       ? resolveReferencePrice(product, info)
       : info?.candidatePrice ?? null;
+    // 商品自身の status が空の場合だけ、skipped_items の掲載をもってスキップとする。
+    const rawStatus = (info?.status ?? "").trim();
+    const statusForRow = rawStatus !== "" ? rawStatus : skipped ? "skipped" : "";
 
     return {
       productId,
@@ -125,7 +145,7 @@ export function buildPokecaLightResultRows(
       candidatePrice: resolvedPrice,
       priceKnown: Boolean(product) || resolvedPrice !== null,
       status: resolveStatus(
-        info?.status ?? "",
+        statusForRow,
         hasInfo,
         Boolean(failure),
         isFinished
@@ -194,7 +214,22 @@ export function countPokecaLightPrices(worker: PokecaLightWorkerState): {
   return { known: itemKnown, priced, unpriced };
 }
 
-/** 再実行の対象になる失敗商品ID（重複なし）。 */
+/** 再実行の対象になる商品ID（失敗＋スキップ。重複なし）。 */
+export function pickRetryProductIds(
+  rows: PokecaLightResultRow[]
+): string[] {
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  rows.forEach((row) => {
+    if (row.status !== "failed" && row.status !== "skipped") return;
+    if (!row.productId || seen.has(row.productId)) return;
+    seen.add(row.productId);
+    ids.push(row.productId);
+  });
+  return ids;
+}
+
+/** 再実行対象を失敗のみに絞った商品ID（後方互換用）。 */
 export function pickFailedProductIds(
   rows: PokecaLightResultRow[]
 ): string[] {

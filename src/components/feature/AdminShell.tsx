@@ -97,7 +97,10 @@ export default function AdminShell({
           onToggle={toggleExpanded}
           activeNavTo={activeNavTo}
         />
-        <main className={`min-w-0 flex-1 ${mainClassName}`}>{children}</main>
+        {/* bis-main: 本文は常に縮小可能にし、長い商品名・URLで横スクロールを出さない */}
+        <main className={`bis-main min-w-0 flex-1 ${mainClassName}`}>
+          {children}
+        </main>
       </div>
 
       <AdminNavDrawer

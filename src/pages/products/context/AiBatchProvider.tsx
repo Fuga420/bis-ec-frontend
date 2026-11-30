@@ -13,6 +13,7 @@ import { useAiBatchGeneration } from "@/pages/products/hooks/useAiBatchGeneratio
 import { isTerminalBatchStatus } from "@/pages/products/lib/aiBatch";
 import type {
   AiBatchDisplayItem,
+  AiBatchLightRunDetail,
   AiBatchOverallStatus,
   AiBatchRunSummary,
   AiBatchTarget,
@@ -29,6 +30,13 @@ export interface AiBatchContextValue {
   canCancelSchedule: boolean;
   dispatchErrorMessage: string;
   runs: AiBatchRunSummary[];
+  /** 実行履歴の取得に失敗した場合のメッセージ */
+  runsError: string;
+  /** ライト版の実行履歴を選択したときの明細 */
+  lightRunDetail: AiBatchLightRunDetail | null;
+  lightRunKey: string | null;
+  isLightRunLoading: boolean;
+  lightRunError: string;
   isSubmitting: boolean;
   isCancelling: boolean;
   isPolling: boolean;
@@ -81,6 +89,11 @@ export function AiBatchProvider({ children }: { children: ReactNode }) {
     canCancelSchedule,
     dispatchErrorMessage,
     runs,
+    runsError,
+    lightRunDetail,
+    lightRunKey,
+    isLightRunLoading,
+    lightRunError,
     isSubmitting,
     isCancelling,
     isPolling,
@@ -150,7 +163,8 @@ export function AiBatchProvider({ children }: { children: ReactNode }) {
     const list = await refreshRuns(isTestMode);
     const targetKey = activeRunKey || list[0]?.run_key;
     if (targetKey) {
-      await selectRun(targetKey);
+      const targetRun = list.find((run) => run.run_key === targetKey);
+      await selectRun(targetKey, targetRun);
     }
     setIsResultOpen(true);
   }, [refreshRuns, isTestMode, activeRunKey, selectRun]);
@@ -158,10 +172,11 @@ export function AiBatchProvider({ children }: { children: ReactNode }) {
   // 完了後に閉じたら上部の進捗帯を閉じ、「AI生成履歴・予約」からいつでも再閲覧可能にする
   const closeResult = useCallback(() => {
     setIsResultOpen(false);
-    if (isTerminalBatchStatus(batchStatus)) {
+    // ライト版の履歴を見ているときは、通常版バーの dismiss 状態を変更しない
+    if (!lightRunKey && isTerminalBatchStatus(batchStatus)) {
       dismiss();
     }
-  }, [batchStatus, dismiss]);
+  }, [batchStatus, dismiss, lightRunKey]);
 
   const value = useMemo<AiBatchContextValue>(
     () => ({
@@ -175,6 +190,11 @@ export function AiBatchProvider({ children }: { children: ReactNode }) {
       canCancelSchedule,
       dispatchErrorMessage,
       runs,
+      runsError,
+      lightRunDetail,
+      lightRunKey,
+      isLightRunLoading,
+      lightRunError,
       isSubmitting,
       isCancelling,
       isPolling,
@@ -209,6 +229,11 @@ export function AiBatchProvider({ children }: { children: ReactNode }) {
       canCancelSchedule,
       dispatchErrorMessage,
       runs,
+      runsError,
+      lightRunDetail,
+      lightRunKey,
+      isLightRunLoading,
+      lightRunError,
       isSubmitting,
       isCancelling,
       isPolling,
@@ -244,12 +269,17 @@ export function AiBatchProvider({ children }: { children: ReactNode }) {
         batchStatus={batchStatus}
         batchId={batchId}
         scheduleId={scheduleId}
-        activeRunKey={activeRunKey}
+        activeRunKey={lightRunKey ?? activeRunKey}
+        lightRunKey={lightRunKey}
         scheduledAt={scheduledAt}
         createdAt={createdAt}
         canCancelSchedule={canCancelSchedule}
         dispatchErrorMessage={dispatchErrorMessage}
         runs={runs}
+        runsError={runsError}
+        lightDetail={lightRunDetail}
+        isLightLoading={isLightRunLoading}
+        lightError={lightRunError}
         isPolling={isPolling}
         isSubmitting={isSubmitting}
         isCancelling={isCancelling}

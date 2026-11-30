@@ -20,7 +20,7 @@ export default function BulkArchiveConfirmModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-lg rounded-lg border border-background-200 bg-white p-5">
+      <div className="bis-modal-panel w-full max-w-lg rounded-lg border border-background-200 bg-white p-5">
         <div className="flex items-center gap-2">
           <i className="ri-archive-line w-5 h-5 flex items-center justify-center text-red-600"></i>
           <h3 className="text-base font-bold text-foreground-950">

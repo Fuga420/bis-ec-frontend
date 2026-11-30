@@ -1,4 +1,6 @@
+import { useState } from "react";
 import ProductSearchField from "@/pages/products/components/ProductSearchField";
+import MobileFilterSheet from "@/components/feature/MobileFilterSheet";
 import type { StorageSortKey } from "@/pages/pokeka/lib/rawStorage";
 
 export type PriceFilterValue = "all" | "priced" | "unpriced";
@@ -8,6 +10,10 @@ export type StorageSortValue = StorageSortKey;
 interface StorageFilterBarProps {
   searchValue: string;
   onSearchChange: (next: string) => void;
+  /** 検索の確定（検索ボタン・Enter）。入力中は呼ばれない。 */
+  onSearchSubmit: () => void;
+  /** 検索のクリア（その場で未検索＝全件表示に戻す） */
+  onSearchClear: () => void;
   boxValue: string;
   boxOptions: string[];
   onBoxChange: (next: string) => void;
@@ -30,6 +36,9 @@ const FIELD_CLASS = "bis-field";
 
 const LABEL_CLASS =
   "shrink-0 whitespace-nowrap text-[12px] leading-none text-foreground-500";
+
+const SHEET_LABEL_CLASS =
+  "mb-1 block text-[12px] leading-none text-foreground-500";
 
 const GROUP_CLASS = "flex min-w-0 shrink-0 items-center gap-1.5";
 
@@ -58,12 +67,15 @@ const SORT_OPTIONS: Array<{ value: StorageSortValue; label: string }> = [
  * 箱番は storage_location の1階層目、作家と参考価格はライト版AIの商品別情報がある
  * 場合のみ有効。いずれも表示対象の絞り込みだけで、商品データは更新しない。
  *
- * レイアウトは「検索（可変幅・最優先）＋ 3つの絞り込み（内容に応じた固定幅）」を
- * 1行に並べ、条件クリアだけを右端に控えめに置く。狭い画面では自然に折り返す。
+ * PC（768px以上）は検索＋絞り込み＋並び順を1行に並べる。
+ * スマートフォン（767px以下）は検索欄を横幅いっぱいに置き、
+ * 箱番・作家・参考価格は「絞り込み」パネルにまとめる（並び順は常時表示）。
  */
 export default function StorageFilterBar({
   searchValue,
   onSearchChange,
+  onSearchSubmit,
+  onSearchClear,
   boxValue,
   boxOptions,
   onBoxChange,
@@ -85,110 +97,195 @@ export default function StorageFilterBar({
     boxValue !== "" ||
     authorValue !== "" ||
     priceValue !== "all";
+  const [isSheetOpen, setIsSheetOpen] = useState(false);
+  const activeFilterCount = [
+    boxValue,
+    authorValue,
+    priceValue === "all" ? "" : priceValue,
+  ].filter((entry) => entry !== "").length;
+
+  const boxSelect = (className: string, id?: string) => (
+    <select
+      id={id}
+      value={boxValue}
+      disabled={disabled || boxOptions.length === 0}
+      onChange={(event) => onBoxChange(event.target.value)}
+      aria-label="箱番で絞り込み"
+      className={className}
+    >
+      <option value="">すべて</option>
+      {boxOptions.map((box) => (
+        <option key={box} value={box}>
+          {box}
+        </option>
+      ))}
+    </select>
+  );
+
+  const authorSelect = (className: string, id?: string) => (
+    <select
+      id={id}
+      value={authorValue}
+      disabled={authorDisabled}
+      onChange={(event) => onAuthorChange(event.target.value)}
+      aria-label="作家で絞り込み"
+      className={className}
+    >
+      <option value="">すべて</option>
+      {authorOptions.map((author) => (
+        <option key={author} value={author}>
+          {author}
+        </option>
+      ))}
+    </select>
+  );
+
+  const priceSelect = (className: string, id?: string) => (
+    <select
+      id={id}
+      value={priceValue}
+      disabled={priceDisabled}
+      onChange={(event) =>
+        onPriceChange(event.target.value as PriceFilterValue)
+      }
+      aria-label="参考価格で絞り込み"
+      className={className}
+    >
+      {PRICE_OPTIONS.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  );
+
+  const sortSelect = (className: string, id?: string) => (
+    <select
+      id={id}
+      value={sortValue}
+      disabled={disabled}
+      onChange={(event) =>
+        onSortChange(event.target.value as StorageSortValue)
+      }
+      aria-label="並び順"
+      className={className}
+    >
+      {SORT_OPTIONS.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  );
 
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-2.5">
         {/* 検索は最も広い領域を占め、残りは内容に合った固定幅で並べる */}
-        <div className="w-full min-w-0 lg:w-auto lg:min-w-[240px] lg:flex-1">
+        <div className="w-full min-w-0 md:w-auto md:min-w-[240px] md:flex-1">
           <ProductSearchField
             value={searchValue}
             onChange={onSearchChange}
+            onSubmit={onSearchSubmit}
+            onClear={onSearchClear}
             placeholder="カード名・商品IDで検索"
             ariaLabel="カード名・商品IDで検索"
             disabled={disabled}
           />
         </div>
 
-        <div className={GROUP_CLASS}>
-          <label htmlFor="pokeka-box-filter" className={LABEL_CLASS}>
-            箱番
-          </label>
-          <select
-            id="pokeka-box-filter"
-            value={boxValue}
-            disabled={disabled || boxOptions.length === 0}
-            onChange={(e) => onBoxChange(e.target.value)}
-            className={`${FIELD_CLASS} w-[84px] cursor-pointer`}
-          >
-            <option value="">すべて</option>
-            {boxOptions.map((box) => (
-              <option key={box} value={box}>
-                {box}
-              </option>
-            ))}
-          </select>
+        {/* スマートフォン: 絞り込みはパネル、並び順は常時表示 */}
+        <button
+          type="button"
+          onClick={() => setIsSheetOpen(true)}
+          disabled={disabled}
+          aria-expanded={isSheetOpen}
+          className="bis-btn bis-btn-secondary flex-1 md:hidden"
+        >
+          <i className="ri-filter-3-line"></i>
+          絞り込み
+          {activeFilterCount > 0 && (
+            <span className="admin-numeric font-semibold">
+              {activeFilterCount}
+            </span>
+          )}
+        </button>
+        <div className="flex min-w-0 items-center gap-1.5 md:hidden">
+          <span className={LABEL_CLASS}>並び順</span>
+          {sortSelect(`${FIELD_CLASS} w-[132px] cursor-pointer`)}
         </div>
 
-        <div className={GROUP_CLASS}>
-          <label htmlFor="pokeka-author-filter" className={LABEL_CLASS}>
-            作家
-          </label>
-          <select
-            id="pokeka-author-filter"
-            value={authorValue}
-            disabled={authorDisabled}
-            onChange={(e) => onAuthorChange(e.target.value)}
-            className={`${FIELD_CLASS} w-[120px] cursor-pointer`}
-          >
-            <option value="">すべて</option>
-            {authorOptions.map((author) => (
-              <option key={author} value={author}>
-                {author}
-              </option>
-            ))}
-          </select>
-        </div>
+        {/* PC: 絞り込みと並び順を1行に並べる */}
+        <div className="hidden w-full flex-wrap items-center gap-2.5 md:flex md:w-auto">
+          <div className={GROUP_CLASS}>
+            <label htmlFor="pokeka-box-filter" className={LABEL_CLASS}>
+              箱番
+            </label>
+            {boxSelect(`${FIELD_CLASS} w-[84px] cursor-pointer`, "pokeka-box-filter")}
+          </div>
 
-        <div className={GROUP_CLASS}>
-          <label htmlFor="pokeka-price-filter" className={LABEL_CLASS}>
-            参考価格
-          </label>
-          <select
-            id="pokeka-price-filter"
-            value={priceValue}
-            disabled={priceDisabled}
-            onChange={(e) => onPriceChange(e.target.value as PriceFilterValue)}
-            className={`${FIELD_CLASS} w-[96px] cursor-pointer`}
-          >
-            {PRICE_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </div>
+          <div className={GROUP_CLASS}>
+            <label htmlFor="pokeka-author-filter" className={LABEL_CLASS}>
+              作家
+            </label>
+            {authorSelect(
+              `${FIELD_CLASS} w-[120px] cursor-pointer`,
+              "pokeka-author-filter"
+            )}
+          </div>
 
-        <div className={GROUP_CLASS}>
-          <label htmlFor="pokeka-sort" className={LABEL_CLASS}>
-            並び順
-          </label>
-          <select
-            id="pokeka-sort"
-            value={sortValue}
-            disabled={disabled}
-            onChange={(e) => onSortChange(e.target.value as StorageSortValue)}
-            className={`${FIELD_CLASS} w-[132px] cursor-pointer`}
-          >
-            {SORT_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </div>
+          <div className={GROUP_CLASS}>
+            <label htmlFor="pokeka-price-filter" className={LABEL_CLASS}>
+              参考価格
+            </label>
+            {priceSelect(
+              `${FIELD_CLASS} w-[96px] cursor-pointer`,
+              "pokeka-price-filter"
+            )}
+          </div>
 
-        {isFiltered && (
-          <button
-            type="button"
-            onClick={onClear}
-            disabled={disabled}
-            className="bis-btn bis-btn-sm bis-btn-ghost ml-auto"
-          >
-            条件をクリア
-          </button>
-        )}
+          <div className={GROUP_CLASS}>
+            <label htmlFor="pokeka-sort" className={LABEL_CLASS}>
+              並び順
+            </label>
+            {sortSelect(
+              `${FIELD_CLASS} w-[132px] cursor-pointer`,
+              "pokeka-sort"
+            )}
+          </div>
+
+          {isFiltered && (
+            <button
+              type="button"
+              onClick={onClear}
+              disabled={disabled}
+              className="bis-btn bis-btn-sm bis-btn-ghost ml-auto"
+            >
+              条件をクリア
+            </button>
+          )}
+        </div>
       </div>
+
+      <MobileFilterSheet
+        open={isSheetOpen}
+        onClose={() => setIsSheetOpen(false)}
+        activeCount={activeFilterCount}
+        onClear={onClear}
+      >
+        <label className="block">
+          <span className={SHEET_LABEL_CLASS}>箱番</span>
+          {boxSelect("bis-field w-full cursor-pointer")}
+        </label>
+        <label className="block">
+          <span className={SHEET_LABEL_CLASS}>作家</span>
+          {authorSelect("bis-field w-full cursor-pointer")}
+        </label>
+        <label className="block">
+          <span className={SHEET_LABEL_CLASS}>参考価格</span>
+          {priceSelect("bis-field w-full cursor-pointer")}
+        </label>
+      </MobileFilterSheet>
     </div>
   );
 }

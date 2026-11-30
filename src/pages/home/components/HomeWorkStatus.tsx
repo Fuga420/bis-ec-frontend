@@ -75,16 +75,16 @@ export default function HomeWorkStatus({
     <div className="divide-y divide-background-200">
       {/* 仕入照合 */}
       {documentState === "error" ? (
-        <div className="flex items-center justify-between gap-3 pb-3.5">
-          <div className="min-w-0">
-            <p className="text-[13px] font-semibold text-foreground-900">
+        <div className="flex flex-col gap-1.5 py-2.5 first:pt-0 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:py-2">
+          <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span className="text-[13px] font-semibold text-foreground-900">
               仕入照合
-            </p>
-            <p className="mt-1 text-[12px] text-foreground-500">
+            </span>
+            <span className="break-words text-[12px] text-foreground-500">
               件数を取得できませんでした
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
+            </span>
+          </p>
+          <div className="flex shrink-0 items-center gap-1 self-end sm:self-auto">
             <Link
               to="/documents"
               className="cursor-pointer whitespace-nowrap rounded-md px-2 py-1 text-[12px] font-medium text-foreground-600 transition-colors hover:bg-background-100 hover:text-foreground-900"
@@ -103,22 +103,22 @@ export default function HomeWorkStatus({
       ) : (
         <Link
           to="/documents"
-          className="-mx-1 flex cursor-pointer items-center justify-between gap-4 rounded-md px-1 pb-3.5 transition-colors hover:bg-background-50"
+          className="-mx-1 flex cursor-pointer flex-col gap-1.5 rounded-md px-1 py-2.5 first:pt-0 transition-colors hover:bg-background-50 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:py-2"
         >
-          <div className="min-w-0">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <p className="text-[13px] font-semibold text-foreground-900">
               仕入照合
             </p>
-            <p className="mt-1 text-[12px] text-foreground-500">
+            <p className="break-words text-[12px] text-foreground-500">
               {canShowDocumentCounts
                 ? `全 ${formatCount(documents.total ?? 0)} 件`
                 : "取得中"}
             </p>
           </div>
           {canShowDocumentCounts && (
-            <p className="flex shrink-0 items-baseline gap-1.5">
+            <p className="flex shrink-0 items-baseline gap-1.5 self-end sm:self-auto">
               <span className="text-[12px] text-foreground-500">未完了</span>
-              <span className="admin-numeric text-[24px] font-semibold leading-none text-foreground-950">
+              <span className="admin-numeric text-[17px] font-semibold leading-none text-foreground-950">
                 {formatCount(documents.pending ?? 0)}
               </span>
               <span className="text-[12px] text-foreground-500">件</span>
@@ -127,20 +127,18 @@ export default function HomeWorkStatus({
         </Link>
       )}
 
-      {/* AI生成 */}
-      <div className="flex items-start justify-between gap-4 pt-3.5">
-        <div className="min-w-0">
+      {/* AI生成（実行中の処理がない場合は1行に収める） */}
+      <div className="flex flex-col gap-1.5 py-2.5 pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:py-2 sm:pb-0">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <p className="text-[13px] font-semibold text-foreground-900">AI生成</p>
-          <p className="mt-1 text-[12px] text-foreground-500">{aiSummary}</p>
+          <p className="break-words text-[12px] text-foreground-500">{aiSummary}</p>
           {pastFailure && (
-            <p className="mt-0.5 text-[12px] text-foreground-400">
-              {pastFailure}
-            </p>
+            <p className="break-words text-[12px] text-foreground-400">{pastFailure}</p>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2 self-end sm:self-auto">
           {isRunning && currentStatus && (
-            <span className="text-[13px] font-semibold text-foreground-800">
+            <span className="whitespace-nowrap text-[13px] font-semibold text-foreground-800">
               {AI_BATCH_STATUS_LABELS[currentStatus]}
             </span>
           )}

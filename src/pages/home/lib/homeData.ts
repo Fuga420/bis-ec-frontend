@@ -22,16 +22,7 @@ export interface HomeListFilter {
   category?: string;
   publishStatus?: string;
   inventoryStatus?: string;
-  /**
-   * 取込モードでの絞り込み（例: pokeca_raw_storage）。
-   * 旧裏ストレージ商品はカテゴリが空欄のため、カテゴリ別の件数を数えるときに
-   * この条件を合算する。除外目的では使わない。
-   */
-  importMode?: string;
 }
-
-/** 旧裏ストレージ（ポケカ素地取込）で登録された商品を指す取込モード値。 */
-const POKECA_RAW_STORAGE_IMPORT_MODE = "pokeca_raw_storage";
 
 const RECENT_PRODUCT_LIMIT = 5;
 
@@ -53,10 +44,6 @@ function buildListParams(
   params.set("record_status", "active");
   params.set("is_test", isTestMode ? "true" : "false");
   params.set("sort", sort);
-  // 取込モードは絞り込みとしてのみ送る（集計から除外する用途では使わない）。
-  if (filter.importMode) {
-    params.set("import_mode", filter.importMode);
-  }
   return params;
 }
 
@@ -136,11 +123,7 @@ export interface HomeCategoryDefinition {
   key: string;
   label: string;
   to: string;
-  /**
-   * このカテゴリの件数として合算する取得条件。
-   * 通常は1条件。Pokémon Card だけは、カテゴリ未設定の旧裏ストレージ商品も
-   * 同じカテゴリとして数えるため2条件を合算する。
-   */
+  /** このカテゴリの件数として数える取得条件。 */
   filters: HomeListFilter[];
 }
 
@@ -148,18 +131,15 @@ export interface HomeCategoryDefinition {
  * カテゴリ別商品の表示対象。
  * 判定条件は各カテゴリページの実装と同じ値・同じパラメータを使う
  * （Chrome Hearts はブランド検索、Apparel は既存カテゴリ値 apparel）。
- * Pokémon Card の旧裏ストレージ商品はカテゴリが空欄で登録されるため、
- * 「カテゴリ一致」と「旧裏ストレージ取込」を合算して数える（除外はしない）。
+ * 旧裏ストレージ商品もデータ側でカテゴリが設定されているため、
+ * Pokémon Card は他カテゴリと同じくカテゴリ一致のみで数える（合算しない）。
  */
 export const HOME_CATEGORIES: HomeCategoryDefinition[] = [
   {
     key: "pokemon_card",
     label: "Pokémon Card",
-    to: "/pokeca",
-    filters: [
-      { category: "pokemon_card" },
-      { importMode: POKECA_RAW_STORAGE_IMPORT_MODE },
-    ],
+    to: "/pokeka",
+    filters: [{ category: "pokemon_card" }],
   },
   {
     key: "sneaker",

@@ -66,8 +66,9 @@ export const ADMIN_NAV_PRIMARY: AdminNavItem[] = [
     to: "/products",
     icon: "ri-box-3-line",
     countKey: "products",
-    // 商品の追加（登録・画像取込）も商品マスター配下の作業なので同じ項目を選択中にする
-    alsoActiveFor: ["/register", "/import"],
+    // 商品の追加（登録・画像取込・Driveフォルダ取込）も商品マスター配下の作業なので
+    // 同じ項目を選択中にする
+    alsoActiveFor: ["/register", "/import", "/bulk-import"],
   },
   {
     label: "仕入・書類",

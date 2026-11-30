@@ -832,11 +832,37 @@
   - 商品一覧・カテゴリ別一覧・`/pokeka` にはクライアント側で旧裏を隠す処理は無かった（取得件数の実測とも一致）。
 - 修正内容
   - ホームの商品・下書き・公開中・在庫あり・売却済み・最近の商品から除外条件を撤廃（パラメータを送らない）。`excluded_count` は読み取りをやめ、集計外の注記行を削除。
-  - カテゴリ別の Pokémon Card は、旧裏ストレージ商品がカテゴリ未設定で登録されるため、「`category=pokemon_card`」と「`import_mode=pokeca_raw_storage`」の2条件を合算して数える（除外ではなく合算。片方が取得できなければ null＝「—」で推測表示しない）。
+  - カテゴリ別の Pokémon Card は、他カテゴリと同じく「`category=pokemon_card`」の一致のみで数える（2026-11-20 修正：データ側で旧裏ストレージ商品にも `category=pokemon_card` が設定されたため、`import_mode=pokeca_raw_storage` との合算による二重計数をやめた。取得できなければ null＝「—」で推測表示しない）。
   - 取込モードの絞り込み（`import_mode=pokeca_raw_storage`）は商品一覧の絞り込み機能として維持（除外用途では使わない）。
 - 期待値（本番・非テスト・有効）：商品＝3,564件／Pokémon Card＝2,261件（103＋2,158）／在庫あり・売却済みの内訳も全件ベース。商品一覧の既定表示は3,564件のまま、取込モードで2,158件に絞れる。
 - 不変更：API・DB・バックエンド・GAS、商品データ、`/pokeka` のタブ構成・グレード判定、商品一覧の既定表示、検索・フィルター・並び替え・ページング、一括操作、認証・ログアウト、通常／テストモードの分離。
 - 状態：ビルド成功。実画面での件数一致の確認はスタッフが実施する（今回はPublishを行わない）。
+
+### フェーズ6追加：ホームダッシュボードの情報設計・レイアウト刷新（2026-11-20 実装・フロントのみ）
+- 目的：ホーム（`/home`）の情報の優先順位を明確にし、実務で見たい指標（商品・在庫）を上段に集約する。シンプルなBISデザイン（白・グレー・黒・余白）を維持する。
+- 変更ファイル：`src/pages/home/page.tsx`（セクション順・見出し）／`src/pages/home/components/HomeProductOverview.tsx`（上段KPIへ作り替え）／`src/pages/home/components/HomeAttentionStatus.tsx`（構成比つきの在庫状況へ）。
+- 上段KPI：商品総数・在庫あり・売却済みを横並びの数値で表示。3つは同じ集計範囲（`record_status=active`・`is_test`一致）で数え、在庫あり／売却済みは在庫状況と同じ取得結果を共有。下書き・公開中は従来の値を補助情報として一段下に残す（削除しない）。取得できない値は 0 で補完せず「—」。
+
+### フェーズ6追加：一括取込ジョブ詳細の進捗表示とクラスタ結果名の修正（2026-11-30 実装・フロントのみ）
+- 目的：表示だけの不具合2点を直す。API・バックエンド・DB・GAS は変更しない。
+- 修正1：進捗バーが「処理済み 0 / 総数・0%」になる
+  - 原因：`processed_count` 導入前に実行されたジョブは `processed_count` が 0 のまま返るため、`processedCountFromApi: processedFromApi !== null` の判定で新形式扱いになっていた。
+  - 修正：`src/pages/bulk-import/lib/bulkImportJob.ts` で `processed_count === 0` かつ「取込済み＋スキップ＋失敗 >= 1」のときは新形式を使わず従来計算（内訳の合計）を採用する。それ以外は従来どおり（`processed_count` があれば新形式、なければ内訳）。
+  - `src/pages/bulk-import/components/JobProgressPanel.tsx` は既存の `processedCountFromApi` 参照のままで、表示（「処理済み」ラベル／「件処理」／バー％）が自動的に従来形式へ切り替わる。実行中ジョブ（`processed_count >= 1`）の表示は変わらない。
+- 修正2：確定後のクラスタ結果カードにカード名が出ない
+  - 原因：確定後の応答は判別名を `proposed_name` / `proposed_set_code` / `proposed_collection_number` で返すが、正規化が `card_name` 系のキーしか見ていなかった。
+  - 修正：`normalizeCluster` の読み取りキーに `proposed_name`（カード名）、`proposed_set_code`（セット記号）、`proposed_collection_number` / `proposed_card_number`（型番）を追加。確認画面（確定前）と同じ情報が結果カードでも表示される。
+  - `src/pages/bulk-import/components/ClusterResultPanel.tsx`：カード名を `cardName → productName` の順で表示し、セット記号と型番は「M6a 077/103」のように併記（どちらも無いときは何も出さない）。カード名と商品名が異なる場合だけ商品名を補助行に出す。枚数バッジは従来どおり。
+- 不変更：一括取込の実行・確定・再取得の処理、API契約、`partially_failed` の「一部失敗」表示、アイテム一覧の表示、サイドバーの作業状況、一括取込の対象判定。
+- 状態：ビルド成功。実機での確認（209件中200件成功・9件失敗のジョブで「209 / 209」100%、「ブラッキー」等のカード名表示）はスタッフが実施する。公開（Publish）は行わない。
+- レイアウト順：主要指標 → カテゴリ別商品・在庫状況（2カラム）→ 作業状況 → 最近の商品 → クイックアクセス。「要確認項目」の見出しを「在庫状況」に変更（在庫の内訳であり、要対応件数として扱わない。警告色は使わない）。在庫状況は商品総数に占める割合を補助表示。
+- カテゴリ別商品：既存の4カテゴリを各専用ページと同じ条件で数え、カテゴリ一致のみ（合算しない）。カテゴリ間の重複を考慮し、カテゴリ合計を商品総数として扱わない。
+- 売上推移グラフ：**実装しない**。商品一覧APIは実売価格・売却日時のフィールドを持たず（`planned_sale_price` のみ）、出品チャネルは商品1件単位APIのため全件集計は数百リクエストになり性能制約に反する。書類台帳の `sale_settlement` は仕入精算側で実売ではない。根拠データが無いため、架空グラフや空の大きなカードは置かない。
+- 仕入照合：既存の20秒打ち切り（`DOCUMENT_FETCH_TIMEOUT_MS`）を確認済み。返らなければ失敗表示（件数を出さない）で読み込みが残らない。AI生成は処理が無ければ「実行中の処理なし」でコンパクトに表示（既存挙動を維持）。
+- 最近の商品・クイックアクセス：既存の表示・導線を維持（最大5件、行クリックで商品詳細、長い商品名は省略、導線は小さなリンク）。
+- デザイン：既存トークン（白・グレー・黒）のみ。色付きバッジ・大きな影・グラデーション・装飾アイコンは追加せず、ライト／ダーク両テーマで表示を確認できる構造。
+- 不変更：API・DB・バックエンド・GAS、商品データ、サイドバー構造、認証・環境切替・ログアウト、既存ルーティング、新規ライブラリ。
+- 状態：ビルド成功。実画面での件数・リンク・ライト／ダーク表示の最終確認はスタッフが実施する（今回はPublishを行わない）。
 
 ### フェーズ6追加：商品追加メニュー・登録・取込の導線整理（2026-11-17 実装・フロントのみ）
 - 目的：ヘッダーの「商品を追加」メニューから、既存の3つの登録・取込へ迷わず到達できるようにし、登録・取込画面から元の一覧へ戻れるようにする。登録・取込の処理自体は変更しない。
@@ -1014,7 +1040,7 @@
 - サブ項目：Pokémon Card を選択中にだけ展開。行高34px・文字13px・左余白38px・選択中は親と同じ白ピル。行き先は すべて（`/pokeka?tab=ungraded&scope=all`）／旧裏ストレージ（`/pokeka?tab=ungraded&scope=old`）／グレード未判定（`/pokeka?tab=graded`）。`/pokeka` の既定は旧裏のため「すべて」だけ `scope=all` を明示する（ページ側の既定値・タブ仕様は変更しない）。
 - 件数の取得元（新しいAPIは作らない）
   - 商品＝`fetchHomeCount(isTestMode, {})`
-  - カテゴリ＝`HOME_CATEGORIES` の各条件（Pokémon Card はカテゴリ一致＋旧裏ストレージ取込の合算）
+  - カテゴリ＝`HOME_CATEGORIES` の各条件（カテゴリ一致／ブランド検索のみ。条件の合算はしない）
   - 仕入照合の未完了＝`fetchDocumentList()` ＋ `summarizeLedger` の 一部照合＋未照合（ホームと同じ定義・20秒で打ち切り）
   - 取得できない項目は null のまま数値を出さない（固定値・推測値で埋めない）。ページ遷移のたびに取り直さないよう60秒だけ結果を共有する。
 - 底部カード（白・角丸12px・枠 #E5E5E5・内側12px・間隔10px）
@@ -1024,3 +1050,329 @@
 - ドロワー（タブレット／スマートフォン）：同じ行・件数・底部カードを248pxで表示（従来どおり遷移で閉じる）。
 - 不変更：ルーティング、メインコンテンツのレイアウト・表・フィルタ、トップバー、データ取得・集計ロジック、API・DB・バックエンド・GAS、認証・ログアウト、通常／テストモードの分離、`/pokeka` のタブ構成・グレード判定・取込モード絞り込み。
 - 状態：ビルド成功。幅1594×高さ1080でのサイドバー幅、全画面（`/home`・`/products`・`/pokeka`・仕入・書類・`/settings`）での見た目・選択表示、件数と実データの一致、サブ項目3つの遷移、折りたたみ・テストモード表示の実画面確認はスタッフが実施する。公開（Publish）は行わない。
+
+### フェーズ6追加：サイドバー開閉アイコンのパネル型化（2026-11-20 実装・フロントのみ）
+- 目的：開閉ボタンの「＜」「＞」（二重矢印）を、左側にパネル領域を示すパネル型アイコンへ置き換え、開閉操作の意味を直感的にする。開閉アイコンとボタンの見た目だけを変更する。
+- 変更ファイル：`src/components/feature/AdminSidebar.tsx`（開閉ボタンのアイコン・寸法・aria-label・titleのみ）。
+- アイコン：新しいライブラリは追加せず、既存の Remix Icon 4.5（CDN）の `ri-layout-left-line`（アウトライン・塗りなし）を18px・モノクロ（通常 #737373／ホバー #111111）で表示。展開時・折りたたみ時とも同じパネル型アイコンを使い、向きの変化で状態を表さない。
+- 配置：展開時はサイドバー上部の右寄せ、折りたたみ時は細いレール上部の中央。どちらもボタンはヘッダー行（`h-9`）に固定して描画し、折りたたんでも画面外へ移動しない。
+- ボタン：クリック領域 36×36px（`h-9 w-9`）・角丸10px・背景は透明、ホバー時のみ `#EBEBED` の薄い面。強い枠線・シャドウは付けない。
+- アクセシビリティ：`aria-expanded` を状態に追随、展開時 `aria-label="サイドバーを閉じる"`／折りたたみ時 `aria-label="サイドバーを開く"`、`title` も同じ文言、`aria-controls="admin-sidebar-nav"`、フォーカスリング（`focus-visible:ring-2`）を維持。Escapeで閉じる既存のキーボード操作とフォーカス復帰は不変。
+- 不変更：`AdminNavProvider`（`bis.admin.nav_expanded.v1`）による状態保持、幅アニメーション150ms、ホバー自動展開なし、ナビ項目・ルーティング、メインコンテンツ、API・DB・バックエンド・GAS、認証・ログアウト、通常／テストモードの分離。
+- 状態：ビルド成功。展開／折りたたみ両状態の表示・操作・再読み込み後の復元の実画面確認はスタッフが実施する。公開（Publish）は行わない。
+
+### フェーズ6追加：ホームの情報可視化・カード密度の最適化（2026-11-20 実装・フロントのみ）
+- 目的：ホーム（`/home`）の既存数値を、控えめな細い横棒で比較できるようにし、カード内の余白を詰める。新しい集計・新しいAPI・チャートライブラリは追加しない。
+- 変更ファイル：`src/pages/home/components/HomeAttentionStatus.tsx`（構成比バー）／`src/pages/home/components/HomeCategoryStats.tsx`（件数比較バー）／`src/pages/home/components/HomeWorkStatus.tsx`（余白圧縮・1行化）。
+- 在庫状況の構成比バー：高さ8px（`h-2`）の細い1本のバーに、在庫あり（`foreground-700`）と売却済み（`foreground-400`）を積む。地は `background-200`。凡例・枠・目盛りは付けず、各行に件数と割合（小数1桁）を併記する。
+- 割合の算出：分母は商品総数（`summary.products.total`＝在庫あり・売却済みと同じ集計範囲）。総数が取れない、または内訳の合計を下回る場合だけ内訳合計を分母にする。在庫あり・売却済み以外の状態があり得るため、2項目で無理に100%にせず残りは地として残す。0.05%未満は「<0.1%」。件数が片方でも未取得（null）のときはバーも割合も出さない。
+- カテゴリ別の比較バー：件数の下に高さ3px・角丸の細いバーを置き、`そのカテゴリの件数 ÷ 4カテゴリ中の最大件数` を幅にする。カテゴリは重複所属があり得るため、商品総数に対する構成比としては表示しない（既存のカテゴリ件数取得処理 `HOME_CATEGORIES` / `fetchHomeCount` をそのまま使用）。
+- 作業状況：行を1行ベースに組み替え（見出し＋補助情報を同じ行、右に件数・操作）、`py-3.5` を `py-2` に詰め、AI生成は実行中でない場合も「実行中の処理なし」を同じ行に収めた。未完了件数は24px→17pxに落とし、警告色・バッジは使わない。取得失敗時の再読み込み表示と履歴への導線は維持。
+- 不変更：主要指標（商品総数・在庫あり・売却済み・下書き・公開中の取得方法と集計定義）、最近の商品、クイックアクセス、カードの2カラム構成とセクション順、共通ヘッダー・サイドバー、API・DB・バックエンド・GAS、商品データ、認証・ログアウト、通常／テストモードの分離。
+- 状態：ビルド成功。実画面での件数・割合・バーの表示（ライト／ダーク）の確認はスタッフが実施する。公開（Publish）は行わない。
+
+### フェーズ6追加：PC・タブレット・スマートフォンのレスポンシブ基盤整備（2026-11-20 実装・フロントのみ）
+- 目的：画面幅に応じてPC／タブレット／スマートフォンの表示が自動で切り替わるよう、共通レイアウト（ヘッダー・サイドナビ・本文・モーダル・タップ領域）の土台を整える。各ページの大規模な作り直しは行わない。
+- ブレークポイント（Tailwind 既定のみを使用し、重複定義しない）
+  - スマートフォン：767px以下（`max-width: 767px` のメディアクエリ）
+  - タブレット：768〜1023px（`md`）
+  - PC：1024px以上（`lg`。サイドバーの出し分けと同じ基準）
+- 変更ファイル：`src/index.css`（レスポンシブ基盤の共通クラス・メディアクエリ）／`src/components/feature/AdminHeader.tsx`（スマホ時のパンくず・操作群）／`src/components/feature/AddProductMenu.tsx`（スマホはアイコン表示）／`src/components/feature/AdminSidebar.tsx`（モバイルドロワー）／`src/components/feature/AdminShell.tsx`（本文の基盤クラス）／`src/pages/home/components/HomeProductOverview.tsx`（KPIの縦並び）／`src/pages/products/page.tsx`・`components/BulkArchiveConfirmModal.tsx`（確認ダイアログの内部スクロール）。
+- 共通ヘッダー：スマートフォンではパンくずの親階層を畳み、現在のページ名だけを1行で表示（長い名前は末尾省略）。画面固有のテキスト操作（`headerExtras`）は `md` 未満で非表示にし、常に必要な操作（商品を追加・AI生成履歴・ログアウト）だけを残す。「商品を追加」は `md` 未満でアイコン表示（読み上げ名は維持）。ロゴ・ページ名・右側の操作は縮小しないため、横スクロールは発生しない。
+- モバイルドロワー：`100dvh` の高さ、背景オーバーレイ、表示中だけ本文のスクロールを停止（スクロールバー幅を右パディングで補正）、Tab のフォーカスをドロワー内に保持、Escape で閉じて元のボタンへフォーカスを戻す、画面幅が1024px以上になったら自動で閉じる。ページ遷移で閉じる挙動とデスクトップの開閉状態保持（`AdminNavProvider`）は分離したまま。
+- タップ領域：スマートフォンでは `.bis-btn` / `.bis-btn-sm` / ヘッダーの各ボタン / `.bis-icon-btn` を最小44px、一覧行のチェックボックスを44pxのタップ領域に拡張。入力欄は16pxにして iOS のフォーカス時ズームを回避（見出し・本文の文字サイズは変更しない）。
+- ホーム：主要指標はスマートフォンで1列（ラベルと数値を左右配置）、`sm` 以上で従来の3列。カテゴリ別・在庫状況は `lg` 未満で縦並び（既存の `grid-cols-1 lg:grid-cols-2` を維持）。件数・割合・グラフの計算処理は無変更。
+- モーダル：画面高を超える場合はパネル内だけをスクロールさせる共通クラス `.bis-modal-panel` を追加し、商品一覧の確認ダイアログと一括アーカイブ確認に適用。
+- 商品一覧・商品詳細・カテゴリ別一覧：PCのテーブル表示、`lg` 未満の縦並び行（画像・商品名・商品ID・価格・状態）、商品詳細の画像＋情報の縦積みは既存実装をそのまま利用（変更なし）。
+- 不変更：ルーティング・URL、API・DB・バックエンド・GAS、商品データの取得・保存・削除、カテゴリ分類、AI生成・仕入照合、認証・ログアウト、通常／テストモードの分離、新しいライブラリ。
+- 残課題（次段階）：商品一覧を完全なカード型へ作り替えること、仕入書類一覧のスマホ最適化、各画面固有モーダルへの `.bis-modal-panel` 適用、実機幅（360/390/430/768/1024/1280/1440）での操作確認。
+- 状態：ビルド成功。実画面での各幅・両テーマの確認はスタッフが実施する。公開（Publish）は行わない。
+
+### フェーズ6追加：ホーム画面のスマホ・タブレット表示最適化（2026-11-20 実装・フロントのみ）
+- 目的：第147弾のレスポンシブ基盤を使い、ホーム（`/home`）の表示だけを画面幅に応じて最適化する。PC版の既存レイアウトと情報量は維持する。
+- 変更ファイル：`src/pages/home/page.tsx`（セクション間隔）／`components/HomeProductOverview.tsx`（主要指標）／`components/HomeCategoryStats.tsx`（カテゴリ別商品）／`components/HomeWorkStatus.tsx`（作業状況）／`components/HomeRecentProducts.tsx`（最近の商品）／`components/HomeQuickAccess.tsx`（クイックアクセス）／`components/HomeSection.tsx`（カード余白）。
+- ブレークポイント：Tailwind 既定値のみ（スマホ＝767px以下、タブレット＝`md` 768px以上、PC＝`lg` 1024px以上）。新しい定義は追加していない。
+- 主要指標：スマホ＝「商品総数／在庫あり」を2列、「売却済み」を次の行（ラベル左・数値右）。タブレット／PC＝従来の3列横並び（`sm:grid-cols-3`）。3桁区切りと `tabular-nums` はそのまま。下書き・公開中は補助行のまま。
+- カテゴリ別商品：`grid-cols-2` ＋ `lg:grid-cols-4` に変更し、タブレットは2列・PCは4列。カテゴリ名は折り返して収め（`break-words`）、件数とラベルを別行にして区別。棒は `mt-auto` で下端を揃え、ラベルが2行になっても位置がずれない。件数の比較ロジック（最大件数基準・構成比にしない）は無変更。
+- 在庫状況：`lg` 未満は横幅いっぱいの独立カード（既存の `grid-cols-1 lg:grid-cols-2` を維持）。構成比バーは `w-full` の flex で、コンテナ幅に追従して縮小し、はみ出さない。
+- 作業状況：スマホでは行を縦積み（`flex-col`）にし、未完了件数・状態・履歴ボタンを右寄せ（`self-end`）。長いステータス文言は `break-words` で自然に改行し、`truncate` で隠さない。AI生成が実行中でないときは従来どおりコンパクト表示。
+- 最近の商品：行全体が既存の `/products/:id` へのリンクのまま。商品名はスマホで `line-clamp-2`（2行まで）、`sm` 以上で1行省略。商品ID・登録日時の補助情報は折り返し可。画像は既存の40pxサムネイル／プレースホルダーを継続使用。
+- クイックアクセス：スマホは `grid grid-cols-2`（2列×2行、各ボタン `w-full`）、`sm` 以上は従来の横並び。タップ領域は第147弾のスマホ用ルール（最小44px）に従う。
+- 余白：ページ左右は従来の16px、カード内はスマホ `px-4 py-3.5`・PC `md:px-5 md:py-4`。見出し下はスマホ `mt-3`・PC `md:mt-4`。セクション間はスマホ `gap-4`（16px）・PC `lg:gap-3`（従来）。
+- 売上グラフ：実売データを取得できるAPIが無いため、従来どおり表示しない（空のカードも置かない）。計算処理の変更なし。
+- 不変更：共通ヘッダー・サイドナビ、商品一覧・詳細・登録・取込、カテゴリ分類と件数の集計、売上集計、仕入照合、AI生成、認証・ログアウト、通常／テストモードの分離、API・DB・バックエンド・GAS、新しいライブラリ。
+- 状態：ビルド成功。360/390/430/768/1024/1280/1440px の実画面操作とライト／ダークの見え方は、こちらでは描画確認できないためスタッフがプレビューで確認する。公開（Publish）は行わない。
+
+### フェーズ6追加：商品一覧・カテゴリ別一覧のスマホ表示最適化（2026-11-20 実装・フロントのみ）
+- 目的：商品一覧（`/products`）とカテゴリ別一覧（`/sneakers` / `/chrome-hearts` / `/apparel` / `/pokeka`）を、PCのテーブル表示を維持したまま、スマートフォンではタッチ操作に適したカード表示へ切り替える。データ取得・検索・絞り込み・並び替え・ページング・選択の処理は変更しない。
+- 変更ファイル
+  - 新規：`src/components/feature/MobileFilterSheet.tsx`（スマホ用の絞り込みパネル・共通部品）
+  - `src/pages/products/components/ProductFilterBar.tsx`（スマホは検索＋「絞り込み」、PCは従来の横並び）
+  - `src/pages/products/components/ProductSelectionBar.tsx`（スマホは画面下部に固定）
+  - `src/pages/products/components/ProductPagination.tsx`（スマホは「前へ / 現在ページ / 次へ」）
+  - `src/pages/products/components/ProductRow.tsx`（スマホは上段・下段の2段カード）
+  - `src/pages/products/page.tsx`（スマホ用「表示中を全選択」と、下部固定バーの余白）
+  - `src/pages/sneakers/components/SneakersFilterBar.tsx` / `SneakersProductRow.tsx`
+  - `src/pages/chrome-hearts/components/ChromeHeartsFilterBar.tsx` / `ChromeHeartsProductRow.tsx`
+  - `src/pages/apparel/components/ApparelFilterBar.tsx` / `ApparelProductRow.tsx`
+  - `src/pages/pokeka/components/StorageFilterBar.tsx` / `StorageProductTable.tsx` / `src/pages/pokeka/page.tsx`
+- 表示切り替え方法：同じ取得結果を、CSS の出し分けだけで2つの表示に使う（PC用・スマホ用で取得を分けない）。
+  - 商品一覧：`lg`（1024px）未満はカード、`lg` 以上は従来のテーブル。テーブルは最小1240px幅のため、タブレット幅ではカードを維持する（横スクロールを出さない）。
+  - カテゴリ別一覧・ポケカ：`md`（768px）以上は従来の行、`md` 未満はカード。DOM は両方描画し、`hidden md:flex` / `md:hidden` で切り替える。
+  - 画面幅の変更では条件・ページ・選択・入力値を初期化しない（状態は各ページの既存 state とURLクエリのまま）。
+- スマホ用カードの表示項目
+  - 共通：上段＝画像（64px）・商品名（2行まで）・商品ID・状態、下段＝仕入価格・販売価格（両方の値を持つページのみ）。
+  - `/products`：商品名・ブランド・商品ID・登録日時・状態バッジ（公開／在庫／照合／連携）と、下段にカテゴリ・販売予定価格。チェックボックスはカードの外側にあり、カードのタップでは切り替わらない。
+  - `/sneakers`：ブランド・サイズ（保存値のまま）、状態（公開中・在庫あり）と下段に仕入価格／販売価格。
+  - `/chrome-hearts`：ブランド・種別・商品ID、状態、下段に仕入価格／販売価格。
+  - `/apparel`：ブランド・商品ID、状態、下段に仕入価格／販売価格。
+  - `/pokeka`：カード名・商品ID・カード番号・作家・箱番/枝番（保管場所）と下段に状態・参考価格（販売価格で代替した場合は「販売」と明示）。グレード情報は一覧APIが返さないため表示しない（推測しない）。旧裏ストレージの箱番・枝番、グレードなし／ありのタブ、ライト版AIの処理は従来どおり。
+- フィルターの表示方式：スマホではセレクトを常時並べず、検索欄（横幅いっぱい・高さ40px）＋「絞り込み（適用件数）」ボタンにし、画面下部から開くパネルに既存の絞り込み項目をそのまま並べる。条件は選択と同時に確定するため、パネルを閉じても保持される。パネルには「条件をクリア」と「表示」（閉じる）を置き、Escape・背景タップでも閉じる。PCは従来の横並びセレクトと条件クリア。
+  - ポケカは箱番・作家・参考価格をパネルへ、並び順はスマホでも常時表示（既存の並び順をそのまま利用）。
+- 一括操作のモバイル対応：商品一覧は1件以上選択したときだけ、画面下部に固定の帯（選択件数・一括公開／一括AI生成／一覧アーカイブ・選択中のみ表示・選択解除）を表示。`env(safe-area-inset-bottom)` を考慮し、本文末尾に余白を確保してページ送りと重ならないようにした。ポケカは同じ位置に選択件数・AI生成（旧裏のみ）・選択解除をまとめ、従来のインライン表示はPCのみに限定。ボタンは既存の処理・判定をそのまま呼ぶ。
+- その他：スマホではページ番号ボタンを出さず「現在 / 総ページ」を表示（横スクロール防止）。売却済みは従来どおり `inventory_status === "sold"` のみで判定し、カード／行の面を薄いニュートラルグレーにする（第142弾のルールを維持）。
+- 検証：Tailwind 既定のブレークポイント（767px以下／`md` 768px以上／`lg` 1024px以上）のみを使用。360/390/430/768/1024/1440px を想定したクラス設計とビルド成功まで確認。実画面での描画・タップ・ライト／ダークの見え方はスタッフがプレビューで確認する。
+- 未対応：グレード情報（一覧APIが返さないため）、仕入価格を持たない `/products` への仕入価格追加（既存表示に無いため追加しない）、`/pokeka` の VSS／PSA／その他鑑定タブの一覧。
+- 不変更：共通ヘッダー・サイドナビ・ホーム、商品詳細・登録・画像取込、商品データの取得・保存、カテゴリ分類、AI生成・仕入照合、外部チャネル連携、認証・ログアウト、通常／テストモードの分離、API・DB・バックエンド・GAS、新しいライブラリ。
+- 状態：ビルド成功。公開（Publish）は行わない。
+
+### フェーズ6追加：商品詳細・商品登録・画像取込のスマホ表示最適化（2026-11-20 実装・フロントのみ）
+- 目的：第147弾の共通レスポンシブ基盤を使い、商品詳細（`/products/:id`）・商品登録（`/register`）・画像だけ取込（`/import`）・Drive一括取込を、スマホでもタップで操作できる状態にする。データ取得・保存・アップロード・AI処理は変更しない。
+- 変更ファイル
+  - `src/index.css`（スマホ用の共通ルールを追加：`.bis-tab` の44px確保、`.bis-thumb-strip` の横一列スクロール）
+  - `src/pages/products/detail/page.tsx`（サムネイルを横スクロール化、画像編集ボタンのタップ領域）
+  - `src/pages/products/detail/components/ProductProfilePanel.tsx`（商品情報を編集ボタンをスマホで全幅・44px）
+  - `src/pages/products/detail/components/ProductDetailTabs.tsx`（管理タブを44px確保・横スクロール）
+  - `src/pages/products/detail/components/ProductDescriptionSection.tsx`（日本語／English切り替えの高さ確保）
+  - `src/pages/products/detail/components/EditForm.tsx`（保存・キャンセルを44px）
+  - `src/pages/products/detail/components/ImageEditor.tsx`（画像操作バーをスマホで高く）
+  - `src/pages/products/detail/components/ProductDangerDialogs.tsx` / `SquareIntegrationSection.tsx`（確認ダイアログの内部スクロール、操作ボタンの高さ）
+  - `src/pages/register/page.tsx`（確認・完了モーダルの内部スクロール、余白）
+  - `src/pages/register/components/ImageUpload.tsx`（ホバー専用だったメイン変更・削除をスマホで常時表示）
+  - `src/pages/import/components/SetImageEditor.tsx` / `ImportSetCard.tsx`（同様の常時表示＋タップ領域、セット削除ボタン）
+  - `src/pages/import/page.tsx`（セット追加・実行・リセットの高さ）
+  - `src/pages/documents/components/DriveInboxImportSection.tsx`（操作ボタンをスマホで縦並び・全幅）
+- 商品詳細のPC・スマホ配置差
+  - PC（`lg` 以上）：従来どおり 左＝商品画像／右＝商品情報 の2カラム。下部に商品説明、その下に管理タブ。
+  - タブレット・スマホ：1カラムで「商品画像 → サムネイル → 商品名・商品ID・価格・状態 → 商品情報（スペック・編集）→ 商品説明 → 管理タブ」の順。DOMの順序は変えず、グリッドの段組みだけを切り替える。
+  - 商品名はデータ上短縮せず、折り返して全文表示する（`break-words`）。商品ID・カテゴリは補助情報として小さく併記。
+- 商品画像・サムネイル
+  - メイン画像は従来どおり `aspect-square`＋`object-contain` で、コンテンツ幅いっぱいに表示。トリミングしない。画像が無い・読み込み失敗時は既存のプレースホルダー。
+  - サムネイルはスマホ（767px以下）だけ `.bis-thumb-strip` で横一列のスクロール（折り返さない）。タブレット以上は従来の折り返し表示。選択・拡大表示（ライトボックス）・画像編集の処理は無変更。
+- フォーム・モーダル
+  - 商品詳細の編集フォームは画面内に展開される既存方式のまま（モーダル化しない）。保存・キャンセルはスマホで44px・全幅。
+  - 確認系ダイアログ（アーカイブ／復元／完全削除／Square本番反映／AI候補の上書き確認／登録完了）は既存の `.bis-modal-panel` を適用し、画面高を超える場合はパネル内だけがスクロールする（保存・キャンセルへ必ず到達できる）。オーバーレイの余白はスマホで12px。
+  - 登録フォームは既存の1カラム（`md` 以上で2列）。入力欄は `.bis-field` のままで、スマホでは16px（iOSのフォーカス時ズーム回避）。カテゴリ事前選択・入力検証・保存処理は無変更。
+- 画像取込のモバイル対応
+  - 画像の並べ替え（前へ／後ろへ）・メイン変更・削除は、ホバーでしか出なかった操作バーをスマホでは常時表示に変更（`md` 以上は従来どおりホバー）。ボタンは32px。
+  - 画像0枚のときの「ドラッグ＆ドロップ／クリックして選択」領域は従来からクリックでファイル選択できるため、そのままスマホで利用可能（ドラッグ＆ドロップ専用にはしていない）。ファイル選択の処理・上限・検証は無変更。
+  - 取込状況（セットごとの状態・進捗・失敗内容）は従来のカード表示のまま。実行ボタンはスマホで全幅・44px。
+- Drive一括取込
+  - このプロジェクトに `/drive-bulk-import` という画面・ルートは存在しない（第136弾の調査で確定済み）。Drive の一括取込は `/documents` の「Inbox一括取込」が実体のため、その表示だけを調整した。
+  - ヘッダーの「結果を再取得」「一括取込を開始」をスマホでは縦並び・全幅・44pxに。件数サマリー（処理中／処理済み／要確認／失敗／スキップ）とファイル別結果は既存のレスポンシブ表示をそのまま利用。開始ボタンの無効設定・API・認証は無変更。
+- ブレークポイント：Tailwind 既定値のみ（スマホ＝767px以下／タブレット＝`md` 768px以上／PC＝`lg` 1024px以上）。新しい定義は追加していない。
+- 検証：360 / 390 / 430 / 768 / 1024 / 1440px を想定したクラス設計とビルド成功まで確認。実画面での描画・タップ・キーボード表示・ライト／ダークの見え方はスタッフがプレビューで最終確認する。
+- 未対応（理由）
+  - 商品詳細の編集フォーム自体は既存の画面内展開方式のまま（モーダルへの作り替えは大規模変更になるため行っていない）。
+  - 登録フォームの保存ボタンはページ最下部のまま（スマホ用の固定フッターは今回追加していない）。
+  - `/drive-bulk-import` はルートが存在しないため新設していない（既存の `/documents` の Inbox一括取込を調整）。
+- 不変更：共通ヘッダー・サイドナビ・ホーム・商品一覧、商品データの取得・保存・削除、商品登録ロジック、画像アップロード処理、AI生成・仕入照合・外部チャネル連携、認証・ログアウト、通常／テストモードの分離、API・DB・バックエンド・GAS、新しいライブラリ。
+- 状態：ビルド成功。公開（Publish）は行わない。
+
+### フェーズ6追加：検索の確定式化とカテゴリ別一覧の複数選択（2026-11-25 実装・フロントのみ）
+- 目的：①入力するたびに検索が走り重くちらつく状態をなくす。②カテゴリ別ページでも全商品一覧と同じ操作感で複数選択・一括操作を行えるようにする。
+- 変更1：検索は確定してから実行
+  - `src/pages/products/components/ProductSearchField.tsx` に「検索」ボタンを追加し、Enter でも確定する形にした（`onSubmit`）。×ボタン（`onClear`）はその場で未検索＝全件表示に戻す。入力中は一覧の取得・絞り込みを行わない。
+  - 全商品一覧：`ProductFilterBar` が確定値だけを親へ渡し、`useProductList` の入力デバウンスを撤去（確定した検索語のみで取得）。検索対象（商品名・商品ID・ブランドの部分一致）・APIパラメータは不変。
+  - カテゴリ別（Sneakers／Chrome Hearts／Apparel／Pokémon Card）：各 `*FilterBar` に `onSearchSubmit` / `onSearchClear` を追加し、ページ側で「入力値」と「確定値」を分離（Sneakers は従来から確定式のため既存挙動を維持）。
+  - Pokémon Card は取得済み商品に対する画面側絞り込みのため、確定した検索語（`appliedSearch`）だけで絞り込むようにした（新しい検索APIは呼ばない）。
+- 変更2：カテゴリ別ページのチェックボックスと複数選択
+  - 共通化：`src/pages/products/hooks/useProductSelection.ts`（選択の保持）、`useProductBulkActions.ts`（一括公開・一括AI生成・一括アーカイブの状態と確認フロー）、`ProductBulkActionButtons.tsx`（操作ボタン）、`ProductBulkDialogs.tsx`（確認・結果ダイアログ）、`ProductSelectionBar.tsx`（選択時のみ出る帯）。
+  - 保持方法は全商品一覧と同じ（ページを跨いで保持、ヘッダーの全選択は表示中のページが対象、検索・絞り込み・並び替えの変更で解除）。選択対象の判定は変更せず、行のチェックボックスと商品詳細リンクは別要素のまま（チェックボックス操作で遷移しない）。
+  - 適用先：`/sneakers` `/chrome-hearts` `/apparel` の行・ヘッダー・一括操作バー。Pokémon Card は既存の行選択・ライト版AIパネルを維持したまま、同じ選択フックと一括操作バー（公開／AI生成／アーカイブ／選択解除）に統一。旧裏ストレージでは「AI生成」で既存のライト版AIパネルを開く（ライト版AIの処理・対象判定は不変）。
+  - スマホは画面下部に固定した操作帯（セーフエリア考慮）。一覧末尾に余白を足し、ページ送りに重ならないようにした。
+- 一括操作の実処理：商品一覧で使っている既存処理（`bulkPublish.ts` / `useBulkArchive` / `AiBatchProvider`）をそのまま呼ぶ。新しいAPI・バックエンド変更はなし。破壊的操作の確認手順は省略していない。
+- 不変更：API・DB・バックエンド・GAS、products マスター、検索対象・部分一致の仕様、絞り込み・並び替え・ページングの処理、商品選択の判定条件、通常／テストモードの分離、共通ヘッダー・サイドナビ・デザイン。
+- 状態：ビルド成功。実データでの検索確定・複数選択・一括操作・ライト／ダーク表示の実画面確認はスタッフが実施する。公開（Publish）は行わない。
+
+### フェーズ6追加：AI生成履歴のライト版統合・完了バーの再表示是正・結果のスキップ分類（2026-11-25 実装・フロントのみ）
+- 目的：①履歴ダイアログで通常版とライト版をまとめて確認できるようにする。②ライト版の完了バーを閉じたら再表示しない。③ライト版の結果モーダルでスキップを失敗と区別する。
+- 前提（バックエンド確認済み）：`GET /ai-batch-runs` はライト版も返し、ライト版は `job_source="pokeca_light"` で識別できる。特定の実行の明細は `GET /ai-batch-runs/<run_key>` で取得でき、`items` と `skipped_items`（失敗とは別枠）を含む。
+- 変更1：履歴ダイアログ（`src/pages/products/components/AiBatchResultModal.tsx` / `AiBatchRunSelector.tsx` / `AiBatchLightResultRow.tsx`（新規） / `src/pages/products/hooks/useAiBatchGeneration.ts` / `context/AiBatchProvider.tsx` / `lib/aiBatch.ts` / `config/productsApi.ts` / `types.ts`）
+  - 一覧の各 run に「通常版／ライト版」を表示し、ライト版を選ぶと `GET /ai-batch-runs/<run_key>` の明細を同じダイアログ内に表示する（成功・失敗・スキップと理由、商品詳細への導線）。
+  - ライト版の分類は商品自身の status を優先し、`skipped_*` はスキップ、`skipped_items` は失敗と別に扱う。
+  - 履歴取得に失敗したときは「実行履歴はまだありません」ではなく「履歴を取得できませんでした」と表示する（空表示と区別）。
+  - 通常版の履歴・進捗・再実行の挙動は維持。ライト版は通常版バーの自動復元対象から除外し、取り違えを防ぐ。
+- 変更2：ライト版完了バーの dismiss 永続化（`src/pages/products/hooks/usePokecaRawStorageAi.ts` / `src/pages/pokeka/page.tsx`）
+  - 保存キー：`pokeca_light_run_dismissed_v1`（閉じたジョブの識別子を配列で保存、最大50件）。
+  - ジョブ識別子：`run_id`（jobId）があれば `job:<run_id>`、無ければ開始時刻 `start:<started_at>`、無ければ終了時刻 `finish:<finished_at>`。実行中→完了で終了時刻が付いても変わらないよう開始時刻を優先する。
+  - 新しい実行は識別子が変わるため表示され、閉じたジョブは再読み込み・画面遷移後も表示しない。`/pokeka` の進捗バー・失敗通知も同じ状態に従う。
+- 変更3：ライト版結果モーダルの分類（`src/pages/products/lib/pokecaRawStorageAi.ts` / `lib/pokecaLightResult.ts` / `components/PokecaLightResultModal.tsx`）
+  - `worker_state.skipped_items` を読み取り、`skipped_*` をスキップとして分類。タブは すべて／成功／失敗／スキップ の4つ。
+  - 「失敗・スキップを再実行」に変更し、対象件数も失敗＋スキップの件数に一致させた。
+  - 要約（実行全体の集計）とタブ（取得済み明細・最大500件）の意味の違いを注記。
+- 不変更：通常版バーの既存 dismiss（`ai_batch_run_dismissed_v2`）、通常版の履歴・進捗・実行フロー、ライト版の開始・予約・進捗取得の処理、API・DB・バックエンド・GAS、商品データ、認証、通常／テストモードの分離。
+- 状態：ビルド成功。実データでの履歴表示・バー再表示・結果分類の実画面確認はスタッフが実施する。公開（Publish）は行わない。
+
+### フェーズ6追加：ライト版履歴統合の暫定確定（2026-11-25 追記・フロントのみ）
+- 経緯：依頼1（履歴ダイアログへのライト版統合）は、バックエンドの実装前のため**暫定実装**として先行して入れた。バックエンド（ライト版の実行も `GET /ai-batch-runs` で返す／詳細は `GET /ai-batch-runs/<run_key>`／status 応答に `skipped_items`）の実装完了後に、最終的な応答形状の共有を受けて確定させる。
+- 現時点の前提（暫定）：一覧は `job_source="pokeca_light"`（または `run_type="light"`）でライト版と判定する。明細は `run_key` で取得し、`items`（商品自身の status 優先）＋`skipped_items`（失敗と別枠）＋失敗一覧の補完で分類する。
+- 応答のゆれ吸収（形状変更に耐える実装）
+  - 判定：`run_type === "light"`、`job_source` の小文字化で `light` または `pokeca_light` を含む場合にライト版とする。
+  - 取得：`{success, run:{...}}` / `{success, worker_state:{...}}` / `{data:{...}}` / フラット形式のいずれでも読み、`items` / `skipped_items` / `failed_items`・`failures` を各階層から集約する（明細がトップレベルにあっても可）。
+  - 商品ID：`product_id` / `productId` / `id`、商品名：`product_name` / `productName` / `name`、理由：`error_message` / `reason` / `skip_reason` / `message` / `detail` を許容。件数は `total_count` / `total_target_products` / `total` / `target_count` / `eligible_count` 等を優先し、無ければ明細から算出。
+- 最終形状の共有後に確認する項目（差異があればこの範囲だけ修正する）
+  1. ライト版の識別子が `job_source` 以外（例：`kind` / `run_type` / `source`）になった場合、`isLightRunSummary` に判定値を追加する。
+  2. 一覧の run に明細を直接含める形状になった場合、`GET /ai-batch-runs/<run_key>` を呼ばずに済む分岐を追加する（現状は常に詳細取得）。
+  3. `skipped_items` のキー名（例：`skips` / `skipped`）や、スキップ理由のキー名が変わった場合は正規化のキーを追加する。
+  4. 明細の上限件数（現状は直近500件の注記）が変わった場合、注記の文言を合わせる。
+  5. `GET /ai-batch-runs` のエラー形状（`success:false` 以外の表現）が変わった場合、履歴取得失敗の判定を合わせる。
+- 不変更（確定後も維持）：通常版バーの dismiss（`ai_batch_run_dismissed_v2`）と通常版の履歴表示、AI生成の開始・予約・進捗フロー、ライト版バーの dismiss（`pokeca_light_run_dismissed_v1`）、結果モーダルの4タブ分類と「失敗・スキップを再実行」の対象件数。
+- 状態：フロント実装・ビルド成功。バックエンド実装前のため実データ確認は不可。公開（Publish）は行わない。
+
+### フェーズ6追加：ライト版履歴統合を確定形状へ合わせる（2026-11-25 実装・フロントのみ）
+- 経緯：バックエンドの実装が完了し、事前共有（Q1・Q2）から応答形状が一部変わった。前回の暫定実装を確定形状に合わせた。Publish は行わない。
+- 確定形状
+  - ライト版の見分け：`job_source="pokeca_raw_storage_lite"`。各 run に `run_type="lite"` と `execution_mode="lite"`（通常版は `"standard"`）が付き、判別は `execution_mode` を推奨。
+  - 明細の取得先：`GET /ai-batch-runs/<run_key>` ではなく **`GET /ai-batches/<batch_id>`**。`batch_id` は `GET /ai-batch-runs` の各 run に含まれる。
+  - 明細 `items[].status` に `"skipped"` が追加され、スキップ・失敗の理由は `error_code` / `error_message` に入る。runs と詳細の両方に `skipped_count` と `processed_count` が含まれる。
+  - `GET /pokeca-raw-storage-ai/status` の `worker_state` に `skipped_items` が新設され、`failed_items` は真の失敗のみ（依頼3の前提どおり）。
+- 変更内容
+  - `config/productsApi.ts`：明細取得を `getAiBatchDetailViaApi(batchId)` → `GET /ai-batches/<batch_id>` に変更（旧 `getAiBatchRunDetailViaApi(runKey)` は削除）。
+  - `lib/aiBatch.ts`：`isLightRunSummary` を `execution_mode==="lite"` 優先に変更（`standard` は明示的に通常版、互換で `run_type==="lite"/"light"`・`job_source="pokeca_raw_storage_lite"/"pokeca_light"` も受ける）。`getAiBatchRunDetail(batchId, fallbackRunKey)` に変更し、`batch_id` が無い場合は明示エラーにする。集計は `processed_count` / `skipped_count` を優先し、`total_count` が無ければ「処理済み＋スキップ」で対象件数を算出する。
+  - `hooks/useAiBatchGeneration.ts`：ライト版選択時は一覧の `batch_id` を渡して明細取得（無い場合だけ `light:` / `lite:` の run_key から復元）。
+  - `components/AiBatchRunSelector.tsx`：種別ラベルのフォールバックに `lite` を追加。
+  - `types.ts`：`AiBatchRunType` に `lite`、`AiBatchRunSummary` に `execution_mode` / `processed_count`、`AiBatchLightRunDetail` に `processed_count` を追加。
+- 不変更：通常版バーの dismiss（`ai_batch_run_dismissed_v2`）と通常版履歴表示、ライト版バーの dismiss（`pokeca_light_run_dismissed_v1`）、結果モーダルの4タブ分類と「失敗・スキップを再実行」、AI生成の開始・予約・進捗フロー。
+- 状態：ビルド成功。実データ（ライト版の履歴表示・明細取得）の実画面確認はスタッフが実施する。公開（Publish）は行わない。
+
+### フェーズ6追加：AI生成履歴の認証ヘッダー漏れとライト版バーdismissの不安定さの修正（2026-11-26 実装・フロントのみ）
+- 背景（Publish後の実機確認）：履歴ダイアログが「履歴を取得できませんでした／Admin authentication required」を返し、履歴が一切表示されなかった。バックエンドの `GET /ai-batch-runs` は正常で、`X-Admin-Password` を付けた場合のみ履歴を返す（無しは401）。
+- 原因1：AIバッチ系の fetch が Readdy Backend の接続資格情報（apikey / Authorization）だけでヘッダを組み立てており、管理パスワード（`X-Admin-Password`。localStorage `bis.admin.lock.v1`）をマージしていなかった。
+  - 修正：`config/productsApi.ts` に `getCloudRunAuthHeaders()`（`getBackendWriteAuthHeaders()` ＋ `getAdminReadHeaders()`）を追加し、同ファイル内の Cloud Run 呼出し（`/ai-batch-runs` / `/ai-batches` / `/ai-batches/:id` / `/ai-batches/:id/retry` / `/ai-batch-schedules` 系、および `/products` 系の書込）をすべてこれに統一。新しい認証機構は作っていない。
+  - 履歴一覧・明細取得は 401 で `notifyAdminUnauthorized()` を呼び、保持を消してロック画面へ戻す（「取得できませんでした」の表示自体は維持）。
+- 原因2（同種の漏れ）：`lib/pokecaRawStorageAi.ts` の開始（`POST /pokeca-raw-storage-ai/run`）と進捗（`GET /pokeca-raw-storage-ai/status`）にも管理パスワードを併せて送るようにした（status は従来から `getAdminReadHeaders()` のみだったため、書込系資格情報も併送）。
+- 原因3（バーの閉じるが不安定）：`×` を押した時点の `worker` がまだ `jobId` を持たず `started_at` だけだった場合、保存する識別子（`job:...` 優先）と次回取得時の識別子が食い違い、再表示されていた。
+  - 修正（`hooks/usePokecaRawStorageAi.ts`）：識別子を1つに絞らず `buildPokecaLightRunKeys()` で候補（`job:` / `start:` / `finish:`、どれも無ければ対象商品の組み合わせ `ids:`）を返し、**閉じたときは候補を全部保存**、**表示判定は候補のいずれかが保存済みと一致したら非表示**とする。dismiss は最後に取得できた状態（`lastWorkerRef`）も使うため、state更新待ちで空振りしない。判定は status 取得完了後に行う（従来どおり `refresh()` 内）。
+  - ポケカ画面のバー（`/pokeka`）は同じフックを使うため同一の挙動になる。
+- localStorage キー：`pokeca_light_run_dismissed_v1`（識別子の配列・最大50件。形式は従来と互換）。
+- 不変更：通常版バーの dismiss（`ai_batch_run_dismissed_v2`）と通常版の履歴表示、エラー表示の分離、ライト版結果モーダルの4タブと「失敗・スキップを再実行」、AI生成の開始・予約・進捗フロー、API・DB・バックエンド・GAS。
+- 状態：ビルド成功。Publish は行わない。
+
+### フェーズ6追加：商品画像アップロード時のブラウザ側リサイズ（2026-11-26 実装・フロントのみ）
+- 背景（Publish後の実機確認）：スマートフォンで撮影した高解像度写真が、1枚5MB超・リクエスト合計サイズ過大のためアップロードできなかった。
+- 新規：`src/lib/imageResize.ts`（`resizeImageForUpload` / `resizeImagesForUpload`）。`createImageBitmap` ＋ `canvas` で縮小し、`canvas.toBlob("image/jpeg", 0.8)` で再エンコードする。
+  - 長辺が 1,600px を超える場合だけ縮小（拡大しない）。
+  - JPEG 品質 0.8。PNG / WebP も JPEG へ変換（透過は白で塗りつぶし）。
+  - 長辺 1,600px 以下かつ JPEG は再エンコードせずそのまま返す。
+  - ファイル名は元の名前を維持し、JPEG 化した場合だけ拡張子を `.jpg` に変更。
+  - 失敗時（非対応ブラウザ・デコード不可・`toBlob` 失敗など）は元の `File` をそのまま返し、アップロードを止めない。
+- 適用箇所：`src/pages/register/components/ImageUpload.tsx`（商品登録）／`src/pages/import/components/SetImageEditor.tsx`（一括取込）／`src/pages/products/detail/components/ImageEditor.tsx`（商品詳細の画像追加）。書類（documents）のアップロードは対象外。
+- 既存の受け入れ条件（対応形式・枚数上限・1枚5MB上限）は最終ガードとして維持し、**サイズ上限はリサイズ後のファイルで判定**する。対応形式の判定は元のファイルで行い、非対応形式（GIF等）を勝手に JPEG 化しない。
+- 非同期化に伴い、連続追加で枚数・一覧が取りこぼされないよう最新の選択内容を `ref` で同期参照する（見た目・操作フローは不変）。
+- 不変更：API・DB・バックエンド・GAS、送信ペイロードの構造（`file_name` / `mime_type` / `base64`）、検証の閾値、画面レイアウト。
+- 状態：ビルド成功。実機（スマートフォン撮影の高解像度写真）でのアップロード確認はスタッフが実施する。Publish は行わない。
+
+### フェーズ6追加：商品詳細の画像ギャラリーのレイアウト崩れ修正（2026-11-26 実装・フロントのみ）
+- 背景（Publish後の実機確認）：商品詳細（例：TMP-003393・画像10枚）で、メイン画像下のサムネイル一覧が左カラムのカードからはみ出し、右パネルに重なって見出し等が隠れていた。画像枚数が多い商品ほど顕著。
+- 原因：`.bis-thumb-strip` は横一列（`flex` の既定 `nowrap`）で、サムネイルが `shrink-0`（56px固定）だったため、10枚以上でカード幅を超えて右へはみ出していた（折り返し指定は狭い画面の横スクロール時のみだった）。
+- 修正1（サムネイル一覧）：`src/pages/products/detail/page.tsx` のサムネイル一覧を折り返し表示（`flex-wrap`）に変更し、`w-full min-w-0 max-w-full` を付与。`src/index.css` の `.bis-thumb-strip` に `min-width: 0` / `max-width: 100%` / `overscroll-behavior-x: contain` を基底ルールとして追加し、767px以下は従来どおり `nowrap` ＋カード内横スクロールを維持。カード外・隣のパネルへはみ出さない。
+- 修正2（メイン画像）：固定の正方形枠（`aspect-square` ＋ `object-contain`）をやめ、枠の高さを写真の縦横比に合わせる表示へ変更（`w-full` ＋ `max-h-[360px] md:max-h-[440px]` ＋ `object-contain`）。横長写真では上下の大きな余白が出ず、縦長写真は高さ上限で抑える。
+- 不変更：サムネイルクリックでのメイン画像切り替え、選択中の枠線（`border-primary-500`）、画像編集ボタン・編集画面、ライトボックス（拡大表示）、AI解析用画像の選択、画像の並び順・保存処理。レイアウトのトーン（角丸・枠線・白面）も維持。
+- 状態：ビルド成功。画像20枚・1〜3枚・狭い画面幅での実画面確認はスタッフが実施する。Publish は行わない。
+
+### フェーズ6追加：ポケカのDriveフォルダ一括取込ウィザードと数量管理（2026-11-30 実装・フロントのみ）
+- 目的：DriveフォルダのスキャンPDFからポケカを一括取込するステップ形式の画面を追加し、数量管理ジョブのクラスタ確認と、数量管理商品の数量表示・更新を行えるようにする。バックエンドは既存の契約（`/bulk-imports/precheck`・`/bulk-imports`・`/bulk-imports/:id`・`/bulk-imports/:id/confirm`・`/products/:id/stock-quantity`）をそのまま呼ぶ。
+- 追加ファイル：`src/pages/bulk-import/page.tsx`（ウィザード）／`history/page.tsx`（履歴）／`detail/page.tsx`（進捗・クラスタ確認）／`components/`（`WizardStepper`・`StepFolder`・`StepParseRule`・`StepPrecheck`・`JobProgressPanel`・`ClusterConfirmationPanel`）／`hooks/useBulkImportJob.ts`／`lib/bulkImportApi.ts`・`bulkImportJob.ts`（応答の正規化）・`parseRule.ts`（区切り・役割・プリセット）／`src/pages/products/detail/components/StockQuantityPanel.tsx`。
+- API層：`src/config/productsApi.ts` に `fetchCloudRun`（接続資格情報＋`X-Admin-Password` をマージ、401でロック画面へ）を追加し、一括取込5本と数量更新1本を追加。AIバッチと同じ認証方式。
+- ルーティング：`/bulk-import`（ウィザード）・`/bulk-import/history`（履歴）・`/bulk-import/:id`（詳細）。
+- 導線：ヘッダー「商品を追加」に「ポケカ一括取込（Driveフォルダ）」を追加（全商品画面＋ポケカ）。ポケカ画面のヘッダー領域に「Drive取込」リンクを復活。サイドナビの「商品」を選択中として扱う。
+- 解析ルール：区切り文字（初期 `_`）、サンプルファイル名から区切りの個数を決めて役割（箱番／枝番／連番／日付／ラベル／無視）を割り当て、プレビュー表で形式外れを強調。プリセットは localStorage（`bis.bulk_import.parse_rule_presets.v1`）に保存し、初期プリセット「素地2形式（ラベル／日付／箱番／連番）」を同梱。
+- 数量管理：`awaiting_confirmation` のとき詳細からクラスタ確認を開き、登録／保留の切替、商品名・価格の編集、複数クラスタの統合（`merge_with`）、アイテム単位の除外（`exclude_item_ids`）を編集して `/confirm` へ送信。確定後はジョブ状態を更新。
+- 商品画面：`stock_quantity` が NULL でない商品だけ一覧に「数量」バッジを表示し、詳細の販売管理タブに数量の変更コントロールを表示（保存は `/products/:id/stock-quantity`）。NULL の通常商品は従来どおり表示・操作を変えない。
+- 不変更：既存の商品登録・画像取込・AI生成・仕入書類・認証・通常／テストモードの分離。バックエンド・DB・GAS。
+- 状態：ビルド成功。実機確認（履歴一覧・進捗・クラスタ確定・数量更新）はスタッフが実施する。Publish は行わない。
+
+### フェーズ6追加：ポケカ一括取込の解析ルール（連番）とジョブ詳細の明細表示の修正（2026-11-30 実装・フロントのみ）
+- 目的：一括取込ウィザードの Step 2／Step 3 が API バリデーションで止まる問題と、ジョブ詳細でアイテム一覧・クラスタ確認が0件になる問題を直す。
+- 修正1（`src/pages/bulk-import/lib/parseRule.ts`）：役割「連番」の送信値を `'serial'` → `'seq'` に統一（許可値は `box` / `branch` / `seq` / `date` / `label` / `ignore`）。表示ラベルは日本語のまま。初期プリセット「素地2形式」も `'seq'` に修正し、localStorage に残る旧値 `'serial'` は読み込み時に `'seq'` へ自動変換する。
+- 修正2（`src/pages/bulk-import/lib/bulkImportJob.ts`）：`GET /bulk-imports/:id` の応答は `{ success, job, items, clusters }` で、`items` と `clusters` は `job` の外（トップレベル）にある。正規化が `job` の中だけを見ていたため 0 件になっていたのを、`job` 内 → 応答トップレベル → `data` 配下の順で配列を採用するよう変更（`firstArray` ヘルパ）。クラスタ内アイテムが `item_id` のみの場合はアイテム一覧からファイル名・箱番・枝番を補完し、クラスタにアイテムが無い場合は `items` の `cluster_id` から組み立てる（従来どおり）。`box_breakdown` はオブジェクト形式（`{ "1": 3 }`）も受け付ける。
+- 不変更：`/confirm` の送信内容（登録／保留・商品名・価格・`merge_with`・`exclude_item_ids`）、ポーリング、Step 1／Step 4 の画面、数量管理商品の数量表示・更新、バックエンド・DB・GAS。
+- 状態：ビルド成功。実機確認（ジョブ `7211f94a-…` でアイテム209件・クラスタ4件、統合／除外／確定の動作）はスタッフが実施する。Publish は行わない。
+
+### フェーズ6追加：一括取込ジョブ詳細の完了後表示（2026-11-30 実装・フロントのみ）
+- 目的：ジョブ完了後の詳細画面で、状態が「失敗」と誤表示され、アイテム明細とクラスタ結果が空になる問題を直す。
+- 修正1（状態ラベル）：`partially_failed` を `failed` に丸めていた状態エイリアスを分離し、`BulkImportJobStatus` に `partially_failed` を追加して表示を「一部失敗」にした（完全失敗の `failed` だけが「失敗」のまま）。ジョブ詳細・履歴のバッジ色は警告色（`tone-warning`）を使う。
+- 修正2（明細・クラスタの取得）：`normalizeBulkImportJob` を強化し、`job` 内 → 応答トップレベル → `data` 配下に加えて、応答内の配列を深さ優先で探索して「アイテムらしい配列」「クラスタらしい配列」を選ぶようにした。オブジェクトマップ形式（`{"id": {...}}`）の明細も配列に変換して読む。完了後にファイル名やアイテムIDを持たず商品IDと結果だけを返す明細も保持する。
+- 修正3（相互補完）：クラスタだけが返る場合はクラスタ内アイテムから明細を組み立て、明細に `cluster_id` がある場合はクラスタを組み立てる（従来の挙動の拡張）。
+- 修正4（完了後のクラスタ結果）：新規 `components/ClusterResultPanel.tsx` を追加し、確定後は登録済み／保留／失敗の件数、代表画像、カード名・型番・セット記号、枚数、箱内訳、要確認理由、作成した商品（`/products/:id`）へのリンクを読み取り専用で表示する。詳細画面は「確認待ち＝編集パネル」「完了・一部失敗＝結果パネル」に分岐し、確定後はジョブを再取得して最新状態にする。
+- 修正5（アイテム一覧）：各明細に `product_id` がある場合は商品詳細へのリンクを表示。完了後で明細が返らない場合は「表示できる明細が返されていません」と表示し、処理前の空表示と区別する。
+- 変更ファイル：`src/pages/bulk-import/lib/bulkImportJob.ts`／`components/JobProgressPanel.tsx`／`components/ClusterResultPanel.tsx`（新規）／`detail/page.tsx`／`history/page.tsx`。
+- 不変更：`/confirm` の送信内容、ポーリング間隔、ウィザード（Step 1〜4）、クラスタ確認の編集操作、数量管理商品の数量表示・更新、バックエンド・DB・GAS。Publish は行わない。
+
+### フェーズ6追加：ポケカ「現行」ストレージ区分の実装（2026-11-30 実装・フロントのみ）
+- 目的：`/pokeka` のストレージ区分「現行」が「分類条件は準備中です」のプレースホルダだったため、数量管理商品を現行ストレージとして一覧表示する。
+- 分類（`src/pages/pokeka/lib/storageScopes.ts` に集約）
+  - 現行＝商品一覧APIの `stock_quantity` が `null` でない商品から、旧裏ストレージ（`storage_location` が `旧裏ストレージ/` で始まる）を除いたもの。
+  - 旧裏＝従来どおり `storage_location` 前方一致。すべて＝旧裏と現行の合計（二重計上しない）。
+  - 判定関数は `src/pages/pokeka/lib/rawStorage.ts` の `isQuantityManagedProduct` / `isCurrentStorageProduct` / `pickCurrentStorageProducts`。
+- 取得（`src/pages/pokeka/hooks/usePokekaRawStorageList.ts`）：取得済みの全商品から「ポケカカテゴリまたは旧裏ストレージ商品」と「数量管理商品（旧裏を除く）」を商品IDでまとめて `items` に返す。区分ごとの絞り込みは画面側で行い、50件区切りのページ表示・件数表示・並び順・検索・箱番／作家／参考価格フィルターは旧裏と共通のまま。
+- 画面（`src/pages/pokeka/page.tsx`）：現行でも一覧・件数・ページ送りを表示（プレースホルダ `StorageScopePending` は削除）。ライト版AIの生成パネル・実行ボタンは従来どおり旧裏のみ。
+- 一覧（`src/pages/pokeka/components/StorageProductTable.tsx`）：数量管理商品だけ `数量 n` を商品名の補助情報として表示（1点ものの商品は非表示、0件表示の扱いなし）。
+- 不変更：API・DB・バックエンド・GAS、商品データ、`stock_quantity` の更新処理、ライト版AIの対象判定・実行・進捗・結果、グレードタブ、検索・フィルター・並び替え・ページングのロジック、ヘッダー・サイドナビ、認証、通常／テストモードの分離。Publish は行わない。
+
+### フェーズ6追加：サイドバー作業状況の一括取込表示と進捗の処理済み件数対応（2026-11-30 実装・フロントのみ）
+- 目的：一括取込の実行中ジョブをサイドバー左下の「作業状況」から確認できるようにし、ジョブ詳細の進捗をバックエンドの `processed_count` に合わせる。
+- サイドバー（`src/components/feature/AdminSidebar.tsx` / `useRunningBulkImports.ts`（新規））
+  - 既存の取込履歴API（`GET /bulk-imports`・先頭20件）から `queued` / `processing` のジョブだけを抽出する。新しいAPIは追加しない。
+  - 「仕入照合」「AI生成」と同じ行の並びで、実行中ジョブがあるときだけ「一括取込／実行中」を表示し、行クリックで `/bulk-import/history` へ遷移する。
+  - 実行中は15秒、無いときは60秒間隔で控えめに再取得（非表示タブでは取得しない）。取得結果は10秒間共有し、取得できなかった場合は行を出さない。
+- ジョブ詳細の進捗（`src/pages/bulk-import/lib/bulkImportJob.ts` / `components/JobProgressPanel.tsx`）
+  - 応答に `processed_count` がある場合は「処理済み n / 総数」でバーと％を表示する。総数は `target_count`（無ければ `total_files_count`）を使う。
+  - `processed_count` が返らない場合は、一点ものジョブ向けに従来の「取込済み＋スキップ＋失敗」での算出を残す。判定は `processedCountFromApi` で保持する。
+- 不変更：API・DB・バックエンド・GAS、一括取込の開始・事前チェック・クラスタ確定の処理、アイテム一覧・クラスタ結果の表示、AI生成・仕入照合の状態表示、認証、通常／テストモードの分離。Publish は行わない。
+
+### フェーズ6追加：一括取込（数量管理）のシリーズ名の表示・編集（2026-11-30 実装・フロントのみ）
+- 目的：バックエンドがクラスタの `proposed_series_name`（Gemini 推定のシリーズ名）と、商品の `series_name` を返すようになったため、確認・修正・確認表示を画面に追加する。Gemini の推定は誤ることがあるため、確定前にスタッフが修正できることを優先する。
+- クラスタ確認画面（`src/pages/bulk-import/components/ClusterConfirmationPanel.tsx`）
+  - 各クラスタに「シリーズ名」の入力欄を追加（初期値は `proposed_series_name`）。商品名・価格と同じ行に並べ、スタッフが編集できる。
+  - 確定時、入力値（前後の空白を除いて非空のもの）を `series_name` としてリクエストに含める。未入力なら送らない（バックエンド側の推定値に任せる）。
+- 応答の正規化（`src/pages/bulk-import/lib/bulkImportJob.ts`）
+  - `BulkImportCluster` に `seriesName` を追加し、`proposed_series_name` / `series_name` / `seriesName` のいずれからでも読む（確認前・確定後の両方に対応）。
+- クラスタ結果カード（`src/pages/bulk-import/components/ClusterResultPanel.tsx`）：シリーズ名があれば、カード名・セット記号・型番と一緒に併記する。
+- 商品詳細（`src/pages/products/types.ts` / `detail/components/ProductSpecGrid.tsx` / `detail/page.tsx`）
+  - 商品型（詳細・一覧）に `series_name` を追加。
+  - 商品スペックに「シリーズ名」を追加し、`series_name` がある商品だけ表示する（一覧フォールバック時も引き継ぐ）。
+  - 編集（update_product）でのシリーズ名の変更は、API側の受付が未確認のため今回は行わない（表示のみ）。
+- 不変更：API・DB・バックエンド・GAS、一括取込の開始・事前チェック・確定処理そのもの、進捗表示、商品の取得・保存処理、AI生成・仕入照合、認証、通常／テストモードの分離。Publish は行わない。
+
+### フェーズ6追加：一括取込の実行中における件数カードの表示（2026-11-30 実装・フロントのみ）
+- 目的：数量管理ジョブの実行中は、進捗バー（processed_count）だけが進み、内訳の3件数（取込済み／スキップ／失敗）が0のまま並ぶため「止まっている」ように見える。表示側で実行中であることを伝える。
+- 対象：`src/pages/bulk-import/components/JobProgressPanel.tsx` のみ（集計・正規化のロジックは変更しない）。
+- 実行中（`isJobRunning`＝受付済み・処理中）の表示
+  - 件数カードの先頭に「処理済み」カードを追加し、`processedCount`（進捗バーの数値と同じ値）を表示する。
+  - 取込済み／スキップ／失敗の3カードは、淡い面・控えめな文字色に落とし、「確定後に集計されます」の小さな補足を付けて未集計であることを示す（値は隠さない）。
+  - カード行は実行中だけ2列／4列（`grid-cols-2 sm:grid-cols-4`）にし、完了後は従来の3列へ戻す。
+- 完了後（running 以外）：従来表示のまま（「処理済み」カードは出さない、3カードのみ）。`processed_count` が返らない旧ジョブのフォールバック計算も従来どおり。
+- 不変更：API・DB・バックエンド・GAS、一括取込の開始・事前チェック・確定処理、`processed_count` の判定（0＋内訳ありのフォールバック含む）、ジョブ詳細の他のパネル、認証、通常／テストモードの分離。Publish は行わない。
+
+### フェーズ6追加：サイドバー「作業状況」の一括取込行に進捗率と実行中の強調（2026-11-30 実装・フロントのみ）
+- 目的：左下の「作業状況」パネルの「一括取込」行が「実行中」だけでは進み具合が分からないため、既存ジョブ一覧APIの `processed_count` / `total_count` から進捗率を表示する。
+- 変更ファイル：`src/components/feature/SidebarBulkImportStatusRow.tsx`（新規・行の表示）／`src/components/feature/AdminSidebar.tsx`（行の差し替えのみ）。
+- 表示（実行中ジョブが1件のとき）：行の右側を「実行中 {percent}%」にし、`processed_count / total_count × 100` の整数（0〜100に丸め）を表示する。行の下に3pxの細いプログレスバーと「{processed} / {total}」を小さく併記する。
+  - 総数が0、または `processed_count` を返さない旧ジョブ（`processedCountFromApi` が false）は従来どおり「実行中」のみで、バーと件数は出さない。
+- 表示（実行中が複数件のとき）：従来どおり「{n}件 実行中」のままで、進捗率とバーは出さない。
+- 実行中の強調：点滅するアンバーのドット（`motion-safe:animate-ping`）と、行の淡いアンバー背景・文字色で目立たせる。実行中ジョブが無くなると行自体が描画されないため、通常表示に戻る。仕入照合・AI生成の行は変更しない。
+- 不変更：取得処理（`useRunningBulkImports` のポーリング間隔・キャッシュ・表示条件）、クリック時の遷移先（`/bulk-import/history`）、ジョブ一覧API・バックエンド、ジョブ詳細の進捗パネル、認証、通常／テストモードの分離。Publish は行わない。
+
+### フェーズ6追加：シリーズ名対応表（セット記号 → シリーズ名）の管理画面（2026-11-30 実装・フロントのみ）
+- 目的：数量管理の一括取込で使う「セット記号 → シリーズ名」の対応表をDB管理へ移行するにあたり、管理画面から一覧表示・追加・編集・削除できるようにする。バックエンド（`/series-name-map` の GET/POST/PATCH/DELETE）は別途実装される前提で、フロントは既存の管理APIと同じ認証ヘッダー（`X-Admin-Password`）で接続する。
+- 画面：`/bulk-import/series-name-map`（新規）。導線は一括取込ウィザードと取込履歴のヘッダーに「シリーズ名対応表」リンクを追加（サイドナビは変更しない）。
+- 一覧：列は「セット記号／シリーズ名／時代（era）／発売年／備考」。set_code 昇順。検索（記号・シリーズ名の部分一致）と時代の絞り込み（実データの era から選択肢を生成）ができ、絞り込み時は「該当 n / 全 m件」を併記する。狭い画面は2列グリッドへ折り返し、横スクロールを出さない。
+- 追加：カード内フォーム（折りたたみ）。セット記号は入力時に大文字化、記号とシリーズ名は必須。発売年は数値。時代は既存 era の候補（datalist）付き自由入力。
+- 編集：行ごとにその場で編集（シリーズ名／時代／発売年／備考）し、保存で PATCH（`series_name` / `era` / `release_year` / `note`。空の era・note は null）。セット記号は識別子のため変更しない。
+- 削除：行内に確認帯（「削除する／キャンセル」）を出してから DELETE。
+- 結果表示：保存・削除の成否をページ上部の帯（成功／エラー）に表示し、成功時は一覧を再取得する。重複（409）は API のメッセージ、無ければ「このセット記号はすでに登録されています。」を表示。401 は管理パスワードの再入力を案内する既存文言。
+- 変更ファイル：`src/config/productsApi.ts`（`fetchCloudRun` を PATCH/DELETE 対応に拡張、4つのAPIヘルパー追加）／`src/pages/bulk-import/series-name-map/lib/seriesNameMapApi.ts`（新規・正規化とエラー整形）／`.../components/SeriesNameMapAddForm.tsx`（新規）／`.../components/SeriesNameMapRow.tsx`（新規）／`.../page.tsx`（新規）／`src/router/config.tsx`（ルート追加）／`src/pages/bulk-import/page.tsx`・`history/page.tsx`（導線リンク）。
+- 不変更：一括取込の開始・事前チェック・確定・クラスタ表示、商品一覧・詳細・登録・取込、商品データ、AI生成、仕入照合、認証・ログアウト、通常／テストモードの分離。バックエンド・DB・GAS は変更しない。Publish は行わない。
+- 状態：ビルド成功。実API接続後の表示・登録・編集・削除・重複エラーの実画面確認はスタッフが実施する。

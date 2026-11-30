@@ -79,7 +79,7 @@ export default function AdminHeader({
           折り返すとヘッダーが2行になるため flex-nowrap を維持し、
           幅が足りないときは中央（パンくず・商品名）だけが縮む。
           右の操作ボタンとロゴは shrink-0 で必要幅を確保する。 */}
-      <div className="flex min-h-[60px] w-full flex-nowrap items-center justify-between gap-x-3 px-4 py-2.5 md:px-6 lg:px-8">
+      <div className="flex min-h-[60px] w-full flex-nowrap items-center justify-between gap-x-2 px-3 py-2.5 sm:gap-x-3 sm:px-4 md:px-6 lg:px-8">
         <div className="flex min-w-0 flex-1 items-center gap-3">
           {/* ナビゲーションを開く（タブレット・スマートフォンのみ。デスクトップは左のサイドバーで開閉する） */}
           <button
@@ -112,14 +112,12 @@ export default function AdminHeader({
             className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden"
           >
             {ancestors.map((crumb, index) => {
-              // 階層が深い場合、狭い画面では現在地の1つ上だけを残して省略する
-              const isNearestParent = index === ancestors.length - 1;
+              // スマートフォンでは階層を畳み、現在のページ名だけを1行で見せる
+              // （長いパンくずでページ名が押しつぶされないようにする）。
               return (
                 <span
                   key={`${crumb.to}-${index}`}
-                  className={`${
-                    isNearestParent ? "flex" : "hidden sm:flex"
-                  } min-w-0 shrink items-center gap-1.5`}
+                  className="hidden min-w-0 shrink items-center gap-1.5 sm:flex"
                 >
                   {index > 0 && (
                     <>
@@ -143,7 +141,7 @@ export default function AdminHeader({
                   <Link
                     to={crumb.to}
                     title={crumb.label}
-                    className="min-w-0 max-w-[180px] cursor-pointer truncate whitespace-nowrap rounded-sm text-[13px] font-normal text-foreground-500 transition-colors hover:text-foreground-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400 md:max-w-[220px]"
+                    className="min-w-0 max-w-[140px] cursor-pointer truncate whitespace-nowrap rounded-sm text-[13px] font-normal text-foreground-500 transition-colors hover:text-foreground-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400 sm:max-w-[180px] md:max-w-[220px]"
                   >
                     {crumb.label}
                   </Link>
@@ -153,7 +151,7 @@ export default function AdminHeader({
             {ancestors.length > 0 && (
               <span
                 aria-hidden="true"
-                className="shrink-0 text-[12px] leading-none text-foreground-300"
+                className="hidden shrink-0 text-[12px] leading-none text-foreground-300 sm:inline"
               >
                 ›
               </span>
@@ -182,9 +180,15 @@ export default function AdminHeader({
           </nav>
         </div>
 
-        {/* 右の操作は折り返さず、幅も縮めない（ログアウト等が画面外へ出ないようにする） */}
-        <div className="flex shrink-0 flex-nowrap items-center gap-2">
-          {extras}
+        {/* 右の操作は折り返さず、幅も縮めない（ログアウト等が画面外へ出ないようにする）。
+            スマートフォンでは画面固有のテキスト操作（extras）を出さず、
+            常に必要な操作（商品を追加・AI生成履歴・ログアウト）だけを残す。 */}
+        <div className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:gap-2">
+          {extras && (
+            <div className="hidden min-w-0 items-center gap-2 md:flex">
+              {extras}
+            </div>
+          )}
           {showAddProduct && <AddProductMenu />}
           {aiHistory && (
             <button

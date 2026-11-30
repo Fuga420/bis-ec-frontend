@@ -15,6 +15,10 @@ interface SneakersProductRowProps {
   detailLinkState: unknown;
   // サイズ列を表示するか（実データがあるページだけ列を出す）
   showSize: boolean;
+  // 複数選択（商品一覧と同じチェックボックス）。未指定なら選択列を出さない。
+  isSelected?: boolean;
+  selectDisabled?: boolean;
+  onToggleSelect?: (productId: string) => void;
 }
 
 function formatPrice(price: number | null | undefined): string {
@@ -48,11 +52,18 @@ function formatPurchasePrice(value: unknown): string | null {
  * 表示の優先順位は「画像 > 商品名 > 商品ID > ブランド > サイズ > 仕入価格 > 販売価格 > 在庫状態 > 公開状態」。
  * 実データが無い項目は空欄のままにし、存在しない項目の列は作らない。
  * サイズは保存値をそのまま表示し、単位の付与や換算は行わない。
+ *
+ * スマートフォン（767px以下）では、上段（画像・商品名・ID・状態）と
+ * 下段（仕入価格・販売価格）に分けたカード表示に切り替える。
+ * PCでは従来のテーブル行のまま（同じ1件を2つの表示で使うだけで、取得は共通）。
  */
 export default function SneakersProductRow({
   product,
   detailLinkState,
   showSize,
+  isSelected = false,
+  selectDisabled = false,
+  onToggleSelect,
 }: SneakersProductRowProps) {
   const name = getProductDisplayTitle(product);
   const brand = (product.brand ?? "").toString().trim();
@@ -67,103 +78,182 @@ export default function SneakersProductRow({
   // 売却済みは既存の在庫状態（inventory_status = "sold"）だけで判定する
   // （在庫数0・非公開・アーカイブは売却済み扱いにしない）。
   const isSold = product.inventory_status === "sold";
+  // スマホカードの状態表示（公開状態・在庫状態を1行に並べるだけ。判定は既存値のまま）
+  const statusText = [publishLabel, inventoryLabel].filter(Boolean).join("・");
 
   return (
-    <Link
-      to={`/products/${product.product_id}`}
-      state={detailLinkState}
-      className={`flex cursor-pointer items-center gap-3 border-b border-background-200 px-3 py-2 last:border-b-0 transition-colors hover:bg-background-50 focus:outline-none focus-visible:bg-background-50 ${
+    <div
+      className={`border-b border-background-200 last:border-b-0 ${
         isSold ? "row-sold" : ""
       }`}
     >
-      <ProductThumbnail
-        src={product.main_image_display_url}
-        alt={name}
-        size="xs"
-      />
-
-      {/* 商品名を主役に、商品ID・ブランド・サイズを補助情報として1行にまとめる */}
-      <div className="min-w-0 flex-1">
-        <p
-          title={name}
-          className="truncate text-[13.5px] font-semibold leading-[1.35] text-foreground-950"
-        >
-          {name}
-        </p>
-        <div className="mt-0.5 flex min-w-0 items-center gap-2 overflow-hidden text-[11.5px] leading-[1.5] text-foreground-500">
-          {showBrand && (
-            <span className="min-w-0 max-w-[200px] truncate text-foreground-600">
-              {brand}
+      <div className="flex items-stretch">
+        {/* チェックボックスは行のリンク外に置き、選択操作で詳細へ遷移しないようにする */}
+        {onToggleSelect && (
+          <div className="flex w-9 shrink-0 items-start justify-center pt-2.5 md:items-center md:pt-0">
+            <label className="product-checkbox">
+              <input
+                type="checkbox"
+                checked={isSelected}
+                disabled={selectDisabled}
+                onChange={() => onToggleSelect(product.product_id)}
+                aria-label={`${name} を選択`}
+              />
+              <span className="product-checkbox-box" aria-hidden="true">
+                <i className="ri-check-line"></i>
+              </span>
+            </label>
+          </div>
+        )}
+        <div className="min-w-0 flex-1">
+      {/* スマートフォン: カード表示 */}
+      <Link
+        to={`/products/${product.product_id}`}
+        state={detailLinkState}
+        className="block cursor-pointer px-3 py-2.5 transition-colors hover:bg-background-50 focus:outline-none focus-visible:bg-background-50 md:hidden"
+      >
+        <div className="flex items-start gap-3">
+          <ProductThumbnail
+            src={product.main_image_display_url}
+            alt={name}
+            size="lg"
+          />
+          <div className="min-w-0 flex-1">
+            <p
+              title={name}
+              className="line-clamp-2 text-[13.5px] font-semibold leading-[1.4] text-foreground-950"
+            >
+              {name}
+            </p>
+            <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] leading-[1.5] text-foreground-500">
+              {showBrand && (
+                <span className="max-w-[140px] truncate text-foreground-600">
+                  {brand}
+                </span>
+              )}
+              <span className="admin-numeric whitespace-nowrap">
+                {product.product_id}
+              </span>
+              {sizeText !== "" && (
+                <span className="whitespace-nowrap tabular-nums">
+                  {sizeText}
+                </span>
+              )}
+            </div>
+            {statusText && (
+              <p className="mt-0.5 truncate text-[11.5px] leading-[1.5] text-foreground-500">
+                {statusText}
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="mt-1.5 flex items-baseline justify-between gap-2">
+          <span className="min-w-0 truncate text-[11.5px] text-foreground-500">
+            仕入{" "}
+            <span
+              className={`admin-numeric tabular-nums ${
+                purchasePriceText !== null
+                  ? "text-foreground-700"
+                  : "text-foreground-400"
+              }`}
+            >
+              {purchasePriceText !== null ? purchasePriceText : "未設定"}
             </span>
-          )}
-          {/* サイズは狭い画面では商品名の下、広い画面では専用の列に出す */}
-          {sizeText !== "" && (
-            <span className="whitespace-nowrap tabular-nums md:hidden">
-              {sizeText}
-            </span>
-          )}
-          {/* 仕入価格は狭い画面では商品名の下、広い画面では専用の列に出す */}
-          <span className="whitespace-nowrap tabular-nums md:hidden">
-            {purchasePriceText !== null
-              ? `仕入 ${purchasePriceText}`
-              : "仕入 未設定"}
           </span>
-          <span className="shrink-0 tabular-nums text-foreground-400">
-            {product.product_id}
+          <span
+            className={`admin-numeric whitespace-nowrap ${
+              priceText !== ""
+                ? "text-[14px] font-semibold text-foreground-950"
+                : "text-[11.5px] font-normal text-foreground-400"
+            }`}
+          >
+            {priceText !== "" ? priceText : "価格未設定"}
           </span>
         </div>
-      </div>
+      </Link>
 
-      {showSize && (
-        <span
-          className={`hidden text-right text-[12px] tabular-nums md:block ${
-            sizeText !== ""
-              ? "text-foreground-700"
-              : "text-[11px] text-foreground-300"
-          } ${SNEAKER_COL.size}`}
-        >
-          {sizeText}
-        </span>
-      )}
-
-      {/* 仕入価格（商品マスタの手入力値）。販売価格と比較しやすいよう右揃え・同じ文字サイズにする */}
-      <span
-        className={`hidden whitespace-nowrap text-right text-[13.5px] tabular-nums md:block ${SNEAKER_COL.purchase} ${
-          purchasePriceText !== null
-            ? "text-foreground-700"
-            : "text-[11.5px] text-foreground-300"
-        }`}
+      {/* PC・タブレット: 従来のテーブル行 */}
+      <Link
+        to={`/products/${product.product_id}`}
+        state={detailLinkState}
+        className="hidden cursor-pointer items-center gap-3 px-3 py-2 transition-colors hover:bg-background-50 focus:outline-none focus-visible:bg-background-50 md:flex"
       >
-        {purchasePriceText !== null ? purchasePriceText : "未設定"}
-      </span>
+        <ProductThumbnail
+          src={product.main_image_display_url}
+          alt={name}
+          size="xs"
+        />
 
-      {/* 価格は常に表示。狭い画面では在庫状態を価格の下に置き、重要情報を優先する */}
-      <div className={`text-right ${SNEAKER_COL.price}`}>
+        {/* 商品名を主役に、商品ID・ブランド・サイズを補助情報として1行にまとめる */}
+        <div className="min-w-0 flex-1">
+          <p
+            title={name}
+            className="truncate text-[13.5px] font-semibold leading-[1.35] text-foreground-950"
+          >
+            {name}
+          </p>
+          <div className="mt-0.5 flex min-w-0 items-center gap-2 overflow-hidden text-[11.5px] leading-[1.5] text-foreground-500">
+            {showBrand && (
+              <span className="min-w-0 max-w-[200px] truncate text-foreground-600">
+                {brand}
+              </span>
+            )}
+            <span className="shrink-0 tabular-nums text-foreground-400">
+              {product.product_id}
+            </span>
+          </div>
+        </div>
+
+        {showSize && (
+          <span
+            className={`hidden text-right text-[12px] tabular-nums md:block ${
+              sizeText !== ""
+                ? "text-foreground-700"
+                : "text-[11px] text-foreground-300"
+            } ${SNEAKER_COL.size}`}
+          >
+            {sizeText}
+          </span>
+        )}
+
+        {/* 仕入価格（商品マスタの手入力値）。販売価格と比較しやすいよう右揃え・同じ文字サイズにする */}
         <span
-          className={
-            priceText !== ""
-              ? "text-[13.5px] font-semibold tabular-nums text-foreground-950"
+          className={`hidden whitespace-nowrap text-right text-[13.5px] tabular-nums md:block ${SNEAKER_COL.purchase} ${
+            purchasePriceText !== null
+              ? "text-foreground-700"
               : "text-[11.5px] text-foreground-300"
-          }
+          }`}
         >
-          {priceText !== "" ? priceText : "価格未設定"}
+          {purchasePriceText !== null ? purchasePriceText : "未設定"}
         </span>
-        <span className="mt-0.5 block truncate text-[11px] text-foreground-500 sm:hidden">
+
+        {/* 価格は常に表示 */}
+        <div className={`text-right ${SNEAKER_COL.price}`}>
+          <span
+            className={
+              priceText !== ""
+                ? "text-[13.5px] font-semibold tabular-nums text-foreground-950"
+                : "text-[11.5px] text-foreground-300"
+            }
+          >
+            {priceText !== "" ? priceText : "価格未設定"}
+          </span>
+        </div>
+
+        <span
+          className={`hidden truncate text-right text-[12px] text-foreground-500 lg:block ${SNEAKER_COL.publish}`}
+        >
+          {publishLabel}
+        </span>
+
+        <span
+          className={`hidden truncate text-right text-[12px] text-foreground-600 sm:block ${SNEAKER_COL.inventory}`}
+        >
           {inventoryLabel}
         </span>
+      </Link>
+        </div>
       </div>
-
-      <span
-        className={`hidden truncate text-right text-[12px] text-foreground-500 lg:block ${SNEAKER_COL.publish}`}
-      >
-        {publishLabel}
-      </span>
-
-      <span
-        className={`hidden truncate text-right text-[12px] text-foreground-600 sm:block ${SNEAKER_COL.inventory}`}
-      >
-        {inventoryLabel}
-      </span>
-    </Link>
+    </div>
   );
 }

@@ -45,6 +45,39 @@ export function pickRawStorageProducts(
 }
 
 /**
+ * 数量管理商品（一覧APIの stock_quantity が null でない商品）かどうか。
+ * null / 未設定は従来の1点もの商品として扱う。
+ */
+export function isQuantityManagedProduct(product: {
+  stock_quantity?: number | null;
+}): boolean {
+  const value = product.stock_quantity;
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+/**
+ * 現行ストレージ商品かどうか。
+ * 数量管理商品（stock_quantity が null でない）から旧裏ストレージ商品を除いたもの。
+ * 旧裏ストレージと重ならないよう、判定は必ずこの1か所で行う。
+ */
+export function isCurrentStorageProduct(product: {
+  stock_quantity?: number | null;
+  storage_location?: string | null;
+}): boolean {
+  return (
+    isQuantityManagedProduct(product) &&
+    !isPokecaRawStorageProduct(product)
+  );
+}
+
+/** 現行ストレージ商品だけを取り出す。 */
+export function pickCurrentStorageProducts(
+  products: AdminProduct[]
+): AdminProduct[] {
+  return products.filter((product) => isCurrentStorageProduct(product));
+}
+
+/**
  * ポケカページの対象範囲（ポケカカテゴリの商品）。
  * 旧裏ストレージ商品は、カテゴリが未設定でも従来どおり対象に含める
  * （既存の一覧から商品が黙って消えないようにするため）。

@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchProductsReadApi } from "@/config/productsApi";
-import { pickRawStorageProducts } from "@/pages/pokeka/lib/rawStorage";
+import { isPokecaRawStorageProduct } from "@/pages/products/lib/pokecaRawStorage";
+import {
+  isQuantityManagedProduct,
+  pickPokecaScopeProducts,
+} from "@/pages/pokeka/lib/rawStorage";
 import type {
   AdminProduct,
   AdminProductListResponse,
@@ -21,10 +25,15 @@ interface UsePokekaRawStorageListParams {
 }
 
 /**
- * 旧裏ストレージ商品（storage_location が「旧裏ストレージ/」で始まる商品）の全件取得。
+ * ポケカストレージ（旧裏・現行）商品の全件取得。
  *
  * 既存の商品一覧と同じ方式:
- * 一覧APIをページ送りで全件取得 → storage_location で振り分け → 画面側で 50 件ずつページ表示。
+ * 一覧APIをページ送りで全件取得 → storage_location と stock_quantity で振り分け
+ * → 画面側で 50 件ずつページ表示。
+ *
+ * items には次の合計を入れ、区分（すべて／旧裏／現行）は画面側で絞り込む。
+ * - ポケカカテゴリの商品（旧裏ストレージ商品はカテゴリ未設定でも含める）
+ * - 数量管理商品（stock_quantity が null でない商品）
  * 条件（モード）が変わらない間はキャッシュし、ページ移動で再取得しない。
  */
 export function usePokekaRawStorageList({
@@ -142,18 +151,32 @@ export function usePokekaRawStorageList({
         });
 
         const all = Array.from(collected.values());
-        const rawStorage = pickRawStorageProducts(all);
+
+        // 旧裏ストレージ（カテゴリ未設定でも含める）＋数量管理商品（現行）。
+        // 同じ商品を二重に数えないよう、商品IDでまとめる。
+        const merged = new Map<string, AdminProduct>();
+        pickPokecaScopeProducts(all).forEach((product) => {
+          merged.set(product.product_id, product);
+        });
+        all.forEach((product) => {
+          if (!isQuantityManagedProduct(product)) return;
+          if (isPokecaRawStorageProduct(product)) return;
+          if (!merged.has(product.product_id)) {
+            merged.set(product.product_id, product);
+          }
+        });
+        const scoped = Array.from(merged.values());
         if (cancelled || seq !== seqRef.current) return;
 
-        cacheRef.current = { key: cacheKey, items: rawStorage, allItems: all };
-        setItems(rawStorage);
+        cacheRef.current = { key: cacheKey, items: scoped, allItems: all };
+        setItems(scoped);
         setAllItems(all);
         setLoadState("success");
       } catch (err) {
         if (cancelled || seq !== seqRef.current) return;
         console.error("pokeka raw storage list failed:", err);
         setErrorMessage(
-          "旧裏ストレージ商品の取得に失敗しました。時間をおいてもう一度お試しください。"
+          "ストレージ商品の取得に失敗しました。時間をおいてもう一度お試しください。"
         );
         setLoadState("error");
       }

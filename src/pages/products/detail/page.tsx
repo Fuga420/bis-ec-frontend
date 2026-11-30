@@ -63,6 +63,7 @@ import ProductDetailTabs, {
   type ProductDetailTabKey,
 } from "./components/ProductDetailTabs";
 import SalesManagementPanel from "./components/SalesManagementPanel";
+import StockQuantityPanel from "./components/StockQuantityPanel";
 import ProductDangerDialogs from "./components/ProductDangerDialogs";
 import SaveStatusMessage from "@/components/base/SaveStatusMessage";
 import BisImagePlaceholder from "@/components/base/BisImagePlaceholder";
@@ -89,10 +90,12 @@ function mapListProductToDetail(product: AdminProduct): AdminProductDetail {
     category: product.category ?? "",
     brand: product.brand ?? "",
     product_name: product.product_name ?? "",
+    series_name: product.series_name ?? "",
     condition: product.condition ?? "",
     purchase_price: product.purchase_price ?? null,
     planned_sale_price: product.planned_sale_price ?? 0,
     storage_location: product.storage_location ?? "",
+    stock_quantity: product.stock_quantity ?? null,
     sneaker_sku: product.sneaker_sku ?? "",
     sneaker_size: product.sneaker_size ?? null,
     publish_status: product.publish_status ?? "draft",
@@ -1168,7 +1171,7 @@ export default function ProductDetailPage() {
                       onOpen={() => setIsLightboxOpen(true)}
                     />
                     {thumbnails.length > 0 && (
-                      <div className="mt-2.5 flex flex-wrap gap-2">
+                      <div className="bis-thumb-strip mt-2.5 flex w-full min-w-0 max-w-full flex-wrap gap-1.5 pb-1">
                         {thumbnails.map((img, idx) => (
                           <Thumbnail
                             key={idx}
@@ -1183,7 +1186,7 @@ export default function ProductDetailPage() {
                     <button
                       type="button"
                       onClick={handleStartImageEdit}
-                      className="mt-2.5 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-background-300 bg-white px-3.5 py-1.5 text-[12.5px] font-medium text-foreground-700 transition-colors hover:bg-background-100"
+                      className="mt-2.5 inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-background-300 bg-white px-3.5 py-1.5 text-[12.5px] font-medium text-foreground-700 transition-colors hover:bg-background-100 md:min-h-0"
                     >
                       <i className="ri-image-edit-line w-4 h-4 flex items-center justify-center"></i>
                       画像を編集
@@ -1264,6 +1267,21 @@ export default function ProductDetailPage() {
                 {/* 販売管理 */}
                 {activeTab === "sales" && (
                   <div className="tab-fade">
+                    {/* 数量管理商品（stock_quantity が NULL でない商品）だけ数量を変更できる。
+                        それ以外の商品は従来どおり何も表示しない。 */}
+                    {product.stock_quantity != null && (
+                      <div className="mb-4">
+                        <StockQuantityPanel
+                          productId={product.product_id}
+                          value={product.stock_quantity}
+                          onSaved={(next) =>
+                            setProduct((prev) =>
+                              prev ? { ...prev, stock_quantity: next } : prev
+                            )
+                          }
+                        />
+                      </div>
+                    )}
                     <SalesManagementPanel
                       publish={{
                         statusLabel,
@@ -1455,14 +1473,19 @@ function MainImage({
       type="button"
       onClick={onOpen}
       aria-label={`${alt} の画像を拡大表示`}
-      className="group relative block w-full cursor-zoom-in overflow-hidden rounded-md border border-background-200 bg-background-50 focus:outline-none"
+      className="group relative flex w-full min-w-0 cursor-zoom-in items-center justify-center overflow-hidden rounded-md border border-background-200 bg-background-50 focus:outline-none"
     >
+      {/*
+        正方形の枠に収めると、横長・縦長の写真で上下（左右）に大きな余白が出る。
+        枠の高さを固定せず、写真の縦横比どおりの高さで表示する。
+        縦長の写真だけは高さの上限で抑え、はみ出さないようにする。
+      */}
       <img
         key={src}
         src={src}
         alt={alt}
         onError={() => setFailed(true)}
-        className="main-image-fade aspect-square w-full object-contain"
+        className="main-image-fade block max-h-[360px] w-full object-contain md:max-h-[440px]"
       />
       <span className="pointer-events-none absolute bottom-2 right-2 flex h-7 w-7 items-center justify-center rounded-md bg-white/90 text-foreground-600 opacity-0 transition-opacity group-hover:opacity-100">
         <i className="ri-zoom-in-line text-[14px] leading-none"></i>

@@ -1162,6 +1162,17 @@ export default function ProductsPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     {/* 表示中のページ全選択はヘッダーのチェックボックス。
                         こちらは検索条件に一致する全ページ分を選択する（対象件数を併記）。 */}
+                    {viewProducts.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={toggleSelectAll}
+                        disabled={isAnyBulkBusy}
+                        aria-pressed={isAllPageSelected}
+                        className="bis-btn bis-btn-sm bis-btn-ghost lg:hidden"
+                      >
+                        {isAllPageSelected ? "表示中の選択を解除" : "表示中を全選択"}
+                      </button>
+                    )}
                     {count > 0 && (
                       <button
                         type="button"
@@ -1412,12 +1423,17 @@ export default function ProductsPage() {
                 handlePageChange(next);
               }}
             />
+
+            {/* スマホでは一括操作バーが画面下部に固定されるため、一覧の最後が隠れないよう余白を確保する */}
+            {hasSelection && (
+              <div className="h-24 md:hidden" aria-hidden="true"></div>
+            )}
           </>
         )}
       {/* 条件に一致する全件を選択 確認ダイアログ（誤操作防止のため件数を明示する） */}
       {isSelectAllConfirmOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-lg border border-background-200 bg-white p-5">
+          <div className="bis-modal-panel w-full max-w-md rounded-lg border border-background-200 bg-white p-5">
             <div className="flex items-center gap-2">
               <i className="ri-check-double-line w-5 h-5 flex items-center justify-center text-primary-600"></i>
               <h3 className="text-[16px] font-semibold leading-[1.4] text-foreground-950">
@@ -1465,7 +1481,7 @@ export default function ProductsPage() {
       {/* 一括公開 確認ダイアログ */}
       {isBulkConfirmOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-lg rounded-lg border border-background-200 bg-white p-5">
+          <div className="bis-modal-panel w-full max-w-lg rounded-lg border border-background-200 bg-white p-5">
             <div className="flex items-center gap-2">
               <i className="ri-upload-2-line w-5 h-5 flex items-center justify-center text-primary-600"></i>
               <h3 className="text-[16px] font-semibold leading-[1.4] text-foreground-950">

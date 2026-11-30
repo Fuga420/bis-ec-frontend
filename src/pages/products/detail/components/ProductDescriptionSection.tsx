@@ -57,7 +57,7 @@ export default function ProductDescriptionSection({
                   type="button"
                   aria-pressed={active}
                   onClick={() => setLanguage(option.key)}
-                  className={`cursor-pointer whitespace-nowrap rounded-full px-2.5 py-1 text-[11.5px] font-medium leading-none transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-300 ${
+                  className={`inline-flex min-h-[34px] cursor-pointer items-center justify-center whitespace-nowrap rounded-full px-3 py-1 text-[11.5px] font-medium leading-none transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-300 ${
                     active
                       ? "bg-white text-foreground-950"
                       : "text-foreground-500 hover:text-foreground-800"

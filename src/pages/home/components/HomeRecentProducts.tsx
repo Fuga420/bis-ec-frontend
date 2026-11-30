@@ -32,13 +32,14 @@ export default function HomeRecentProducts({
                 size="xs"
               />
               <div className="min-w-0 flex-1">
+                {/* スマートフォンは2行まで、タブレット以上は1行省略 */}
                 <p
                   title={name}
-                  className="truncate text-[13px] font-semibold leading-[1.4] text-foreground-950"
+                  className="line-clamp-2 break-words text-[13px] font-semibold leading-[1.4] text-foreground-950 sm:line-clamp-1"
                 >
                   {name}
                 </p>
-                <div className="admin-meta mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-foreground-500">
+                <div className="admin-meta mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-foreground-500">
                   <span className="admin-numeric shrink-0 whitespace-nowrap">
                     {product.product_id}
                   </span>

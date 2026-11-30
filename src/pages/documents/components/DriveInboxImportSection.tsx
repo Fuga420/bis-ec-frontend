@@ -114,12 +114,12 @@ export default function DriveInboxImportSection({ ledgerSummary, ledgerDocuments
           </p>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
           <button
             type="button"
             onClick={refresh}
             disabled={isRefreshing}
-            className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border border-background-300 bg-white px-3 py-2 text-[12px] font-medium text-foreground-700 transition-colors hover:bg-background-100 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-background-300 bg-white px-3 py-2 text-[12px] font-medium text-foreground-700 transition-colors hover:bg-background-100 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0 sm:w-auto"
           >
             <i
               className={`ri-refresh-line w-3.5 h-3.5 flex items-center justify-center ${
@@ -137,7 +137,7 @@ export default function DriveInboxImportSection({ ledgerSummary, ledgerDocuments
                 ? "Cloud Run Job の起動APIの実測確認が完了するまで無効です"
                 : "01_inbox のPDFをまとめて取り込みます"
             }
-            className="inline-flex min-w-[132px] items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-primary-600 px-3.5 py-2 text-[12px] font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:bg-background-200 disabled:text-foreground-400"
+            className="inline-flex min-h-[44px] w-full min-w-[132px] items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-primary-600 px-3.5 py-2 text-[12px] font-semibold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:bg-background-200 disabled:text-foreground-400 sm:min-h-0 sm:w-auto"
           >
             <i className="ri-play-circle-line w-4 h-4 flex items-center justify-center"></i>
             一括取込を開始

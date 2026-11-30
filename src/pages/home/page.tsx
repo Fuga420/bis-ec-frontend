@@ -24,49 +24,59 @@ export default function HomePage() {
       pageTitle="ホーム"
       mainClassName="page-fade mx-auto w-full max-w-[1200px] px-4 py-4 md:px-6 md:py-5 lg:px-8"
     >
-      <div className="flex w-full flex-col gap-3">
+      <div className="flex w-full flex-col gap-4 lg:gap-3">
         <HomeDateLabel />
 
-        <HomeSection title="商品概要">
+        {/* 1. 主要KPI（商品総数・在庫あり・売却済み） */}
+        <HomeSection title="主要指標">
           <HomeProductOverview
-            state={summary.productState}
+            productState={summary.productState}
             products={summary.products}
+            attention={summary.attention}
             onReload={summary.reloadProducts}
           />
         </HomeSection>
 
-        <HomeSection title="カテゴリ別商品">
-          <HomeCategoryStats
-            state={summary.categoryState}
-            categories={summary.categories}
-            onReload={summary.reloadProducts}
-          />
-        </HomeSection>
+        {/* 実売金額・販売日時を全件で取得できるAPIが無いため、売上推移グラフは表示しない
+            （架空のグラフや空の大きなカードは置かない）。 */}
 
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          <HomeSection title="要確認項目">
-            <HomeAttentionStatus
-              state={summary.attentionState}
-              attention={summary.attention}
+        {/* 2. カテゴリ別商品・在庫状況 */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-3">
+          <HomeSection title="カテゴリ別商品">
+            <HomeCategoryStats
+              state={summary.categoryState}
+              categories={summary.categories}
               onReload={summary.reloadProducts}
             />
           </HomeSection>
 
-          <HomeSection title="作業状況">
-            <HomeWorkStatus
-              documentState={summary.documentState}
-              documents={summary.documents}
-              onReloadDocuments={summary.reloadDocuments}
+          <HomeSection title="在庫状況">
+            <HomeAttentionStatus
+              state={summary.attentionState}
+              attention={summary.attention}
+              total={summary.products.total}
+              onReload={summary.reloadProducts}
             />
           </HomeSection>
         </div>
 
+        {/* 3. 作業状況 */}
+        <HomeSection title="作業状況">
+          <HomeWorkStatus
+            documentState={summary.documentState}
+            documents={summary.documents}
+            onReloadDocuments={summary.reloadDocuments}
+          />
+        </HomeSection>
+
+        {/* 4. 最近の商品 */}
         {showRecentProducts && (
           <HomeSection title="最近の商品">
             <HomeRecentProducts products={summary.recentProducts} />
           </HomeSection>
         )}
 
+        {/* 5. クイックアクセス */}
         <HomeSection title="クイックアクセス">
           <HomeQuickAccess />
         </HomeSection>

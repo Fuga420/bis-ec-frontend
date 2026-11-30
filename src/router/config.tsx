@@ -12,6 +12,10 @@ import ApparelPage from "@/pages/apparel/page";
 import DocumentsPage from "@/pages/documents/page";
 import SettingsPage from "@/pages/settings/page";
 import DocumentDetailPage from "@/pages/documents/detail/page";
+import BulkImportWizardPage from "@/pages/bulk-import/page";
+import BulkImportHistoryPage from "@/pages/bulk-import/history/page";
+import SeriesNameMapPage from "@/pages/bulk-import/series-name-map/page";
+import BulkImportDetailPage from "@/pages/bulk-import/detail/page";
 import RelayCheckPage from "@/pages/dev/relay-check/page";
 
 const routes: RouteObject[] = [
@@ -32,6 +36,24 @@ const routes: RouteObject[] = [
   {
     path: "/import",
     element: <ImportPage />,
+  },
+  {
+    // ポケカのDriveフォルダ一括取込（ステップ形式のウィザード）
+    path: "/bulk-import",
+    element: <BulkImportWizardPage />,
+  },
+  {
+    path: "/bulk-import/history",
+    element: <BulkImportHistoryPage />,
+  },
+  {
+    // 数量管理で使う「セット記号 → シリーズ名」の対応表（一覧・編集）
+    path: "/bulk-import/series-name-map",
+    element: <SeriesNameMapPage />,
+  },
+  {
+    path: "/bulk-import/:id",
+    element: <BulkImportDetailPage />,
   },
   {
     path: "/products",

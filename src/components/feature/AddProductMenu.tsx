@@ -140,13 +140,17 @@ export default function AddProductMenu() {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
+        aria-label="商品を追加"
+        title="商品を追加"
         onClick={() => setOpen((prev) => !prev)}
         className={`product-header-cta${open ? " is-open" : ""}`}
       >
-        商品を追加
+        {/* スマートフォンでは文字幅を取らないようアイコンだけにする（読み上げ名は aria-label で伝える） */}
+        <span className="hidden md:inline">商品を追加</span>
+        <i aria-hidden="true" className="ri-add-line md:hidden"></i>
         <i
           aria-hidden="true"
-          className={`ri-arrow-down-s-line transition-transform ${
+          className={`ri-arrow-down-s-line hidden transition-transform md:inline ${
             open ? "rotate-180" : ""
           }`}
         ></i>

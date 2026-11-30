@@ -1,10 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import AdminShell from "@/components/feature/AdminShell";
-import { useOperatingMode } from "@/context/OperatingModeProvider";
+import { useOperatingMode, useOperatingModeLock } from "@/context/OperatingModeProvider";
 import ProductListSkeleton from "@/pages/products/components/ProductListSkeleton";
 import ProductLoadErrorState from "@/pages/products/components/ProductLoadErrorState";
 import ProductPagination from "@/pages/products/components/ProductPagination";
+import ProductSelectionBar from "@/pages/products/components/ProductSelectionBar";
+import ProductBulkActionButtons from "@/pages/products/components/ProductBulkActionButtons";
+import ProductBulkDialogs from "@/pages/products/components/ProductBulkDialogs";
+import { useProductSelection } from "@/pages/products/hooks/useProductSelection";
+import { useProductBulkActions } from "@/pages/products/hooks/useProductBulkActions";
 import { type ProductSortKey } from "@/pages/products/lib/sort";
 import { PURCHASE_PRICE_SORT_OPTIONS } from "@/pages/products/lib/purchasePriceSort";
 import {
@@ -13,9 +18,6 @@ import {
   buildProductDetailLinkState,
   readApparelQuery,
 } from "@/lib/productOrigin";
-import {
-  APPAREL_SEARCH_DEBOUNCE_MS,
-} from "@/pages/apparel/lib/apparel";
 import ApparelFilterBar from "@/pages/apparel/components/ApparelFilterBar";
 import ApparelProductRow from "@/pages/apparel/components/ApparelProductRow";
 import { APPAREL_COL } from "@/pages/apparel/components/apparelTableColumns";
@@ -39,8 +41,10 @@ export default function ApparelPage() {
   // 商品詳細から戻ってきたときなど、URLに一覧の状態が入っている場合はその条件で開く。
   const [initialQuery] = useState(() => readApparelQuery(searchParams));
 
+  // 検索欄の入力値（確定前）。入力中は検索を実行しない。
   const [search, setSearch] = useState(initialQuery.search);
-  const [debouncedSearch, setDebouncedSearch] = useState(
+  // 検索ボタン・Enterで確定した検索語。一覧の取得条件はこの値だけを使う。
+  const [appliedSearch, setAppliedSearch] = useState(
     initialQuery.search.trim()
   );
   const [publishStatus, setPublishStatus] = useState(
@@ -52,14 +56,6 @@ export default function ApparelPage() {
   const [sortKey, setSortKey] = useState<ProductSortKey>(initialQuery.sort);
   const [page, setPage] = useState(initialQuery.page);
 
-  useEffect(() => {
-    const timer = window.setTimeout(
-      () => setDebouncedSearch(search.trim()),
-      APPAREL_SEARCH_DEBOUNCE_MS
-    );
-    return () => window.clearTimeout(timer);
-  }, [search]);
-
   // 条件が変わったら1ページ目に戻す。
   // 初回表示（URLから復元したページ番号）はそのまま使うため、初回だけは何もしない。
   const didMountRef = useRef(false);
@@ -69,10 +65,10 @@ export default function ApparelPage() {
       return;
     }
     setPage(1);
-  }, [debouncedSearch, publishStatus, inventoryStatus, sortKey, isTestMode]);
+  }, [appliedSearch, publishStatus, inventoryStatus, sortKey, isTestMode]);
 
   const { loadState, products, count, totalPages } = useApparelProductList({
-    search: debouncedSearch,
+    search: appliedSearch,
     publishStatus,
     inventoryStatus,
     sortKey,
@@ -80,6 +76,16 @@ export default function ApparelPage() {
     isTestMode,
     reloadKey,
   });
+
+  // 複数選択（商品一覧と同じ保持方法）。
+  const selection = useProductSelection(products);
+  const bulk = useProductBulkActions({
+    selectedProducts: selection.selectedProducts,
+    isTestMode,
+    clearSelection: selection.clearSelection,
+    onReload: () => setReloadKey((key) => key + 1),
+  });
+  useOperatingModeLock(bulk.isAnyBulkBusy);
 
   // 件数が減った等で表示中のページが存在しない場合は最終ページに収める。
   useEffect(() => {
@@ -92,7 +98,7 @@ export default function ApparelPage() {
   // 取得処理自体は変えないため、履歴は増やさず replace で置き換える。
   useEffect(() => {
     const next = buildApparelQueryString({
-      search: debouncedSearch,
+      search: appliedSearch,
       publishStatus,
       inventoryStatus,
       sort: sortKey,
@@ -101,7 +107,7 @@ export default function ApparelPage() {
     if (next === searchParams.toString()) return;
     setSearchParams(next, { replace: true });
   }, [
-    debouncedSearch,
+    appliedSearch,
     publishStatus,
     inventoryStatus,
     sortKey,
@@ -115,26 +121,48 @@ export default function ApparelPage() {
     () =>
       buildProductDetailLinkState(
         buildApparelOrigin({
-          search: debouncedSearch,
+          search: appliedSearch,
           publishStatus,
           inventoryStatus,
           sort: sortKey,
           page,
         })
       ),
-    [debouncedSearch, publishStatus, inventoryStatus, sortKey, page]
+    [appliedSearch, publishStatus, inventoryStatus, sortKey, page]
   );
 
   const hasFilter =
-    debouncedSearch !== "" || publishStatus !== "" || inventoryStatus !== "";
+    appliedSearch !== "" || publishStatus !== "" || inventoryStatus !== "";
   const showSkeleton = loadState === "loading" && products.length === 0;
 
   const clearFilters = () => {
     setSearch("");
-    setDebouncedSearch("");
+    setAppliedSearch("");
     setPublishStatus("");
     setInventoryStatus("");
     setPage(1);
+    selection.clearSelection();
+  };
+
+  // 検索の確定（検索ボタン・Enter）。入力中は条件を変えない。
+  const handleSearchSubmit = () => {
+    setAppliedSearch(search.trim());
+    setPage(1);
+    selection.clearSelection();
+  };
+
+  // 検索のクリアは、その場で未検索（全件表示）に戻す。
+  const handleSearchClear = () => {
+    setSearch("");
+    setAppliedSearch("");
+    setPage(1);
+    selection.clearSelection();
+  };
+
+  const handleFilterChange = (apply: () => void) => {
+    apply();
+    setPage(1);
+    selection.clearSelection();
   };
 
   return (
@@ -151,12 +179,18 @@ export default function ApparelPage() {
       <ApparelFilterBar
         search={search}
         onSearchChange={setSearch}
+        onSearchSubmit={handleSearchSubmit}
+        onSearchClear={handleSearchClear}
         publishStatus={publishStatus}
-        onPublishStatusChange={setPublishStatus}
+        onPublishStatusChange={(next) =>
+          handleFilterChange(() => setPublishStatus(next))
+        }
         inventoryStatus={inventoryStatus}
-        onInventoryStatusChange={setInventoryStatus}
+        onInventoryStatusChange={(next) =>
+          handleFilterChange(() => setInventoryStatus(next))
+        }
         onClear={clearFilters}
-        disabled={showSkeleton}
+        disabled={showSkeleton || bulk.isAnyBulkBusy}
       />
 
       {loadState === "error" ? (
@@ -183,7 +217,17 @@ export default function ApparelPage() {
               )}
             </p>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {/* スマートフォンは列見出しを出さないため、全選択をここに置く */}
+              <button
+                type="button"
+                onClick={selection.toggleSelectAll}
+                disabled={bulk.isAnyBulkBusy || products.length === 0}
+                aria-pressed={selection.isAllPageSelected}
+                className="bis-btn bis-btn-sm bis-btn-ghost md:hidden"
+              >
+                {selection.isAllPageSelected ? "選択を解除" : "全選択"}
+              </button>
               <label
                 htmlFor="apparel-sort"
                 className="whitespace-nowrap text-xs text-foreground-500"
@@ -193,7 +237,12 @@ export default function ApparelPage() {
               <select
                 id="apparel-sort"
                 value={sortKey}
-                onChange={(e) => setSortKey(e.target.value as ProductSortKey)}
+                disabled={bulk.isAnyBulkBusy}
+                onChange={(e) =>
+                  handleFilterChange(() =>
+                    setSortKey(e.target.value as ProductSortKey)
+                  )
+                }
                 aria-label="商品の並び替え"
                 className="bis-field min-w-0 flex-1 sm:flex-none sm:w-[176px]"
               >
@@ -205,6 +254,15 @@ export default function ApparelPage() {
               </select>
             </div>
           </div>
+
+          {/* 一括操作バー（1件以上選択したときだけ表示） */}
+          <ProductSelectionBar
+            selectedCount={selection.selectedCount}
+            disabled={bulk.isAnyBulkBusy}
+            onClearSelection={selection.clearSelection}
+          >
+            <ProductBulkActionButtons bulk={bulk} isTestMode={isTestMode} />
+          </ProductSelectionBar>
 
           {products.length === 0 ? (
             <div className="ui-card flex flex-col items-center justify-center rounded-lg px-6 py-12 text-center">
@@ -240,7 +298,29 @@ export default function ApparelPage() {
             <div className="ui-card overflow-hidden rounded-lg">
               {/* 列見出し（行と同じ列幅を使い、文字の開始位置を揃える）。
                   狭い画面では公開状態 → 在庫状態の順に列を落とし、横スクロールを出さない。 */}
-              <div className="hidden items-center gap-3 border-b border-background-200 px-3 py-1.5 md:flex">
+              <div className="hidden items-center border-b border-background-200 md:flex">
+                <div className="flex w-9 shrink-0 items-center justify-center">
+                  <label className="product-checkbox">
+                    <input
+                      ref={selection.selectAllRef}
+                      type="checkbox"
+                      checked={selection.isAllPageSelected}
+                      disabled={bulk.isAnyBulkBusy}
+                      onChange={selection.toggleSelectAll}
+                      aria-label="全選択"
+                    />
+                    <span className="product-checkbox-box" aria-hidden="true">
+                      <i
+                        className={
+                          selection.isPagePartlySelected
+                            ? "ri-subtract-line"
+                            : "ri-check-line"
+                        }
+                      ></i>
+                    </span>
+                  </label>
+                </div>
+                <div className="flex min-w-0 flex-1 items-center gap-3 px-3 py-1.5">
                 <span
                   className={`text-[11px] font-medium text-foreground-500 ${APPAREL_COL.image}`}
                 >
@@ -269,6 +349,7 @@ export default function ApparelPage() {
                 >
                   在庫状態
                 </span>
+                </div>
               </div>
 
               {products.map((product) => (
@@ -276,6 +357,9 @@ export default function ApparelPage() {
                   key={product.product_id}
                   product={product}
                   detailLinkState={detailLinkState}
+                  isSelected={selection.selectedIds.has(product.product_id)}
+                  selectDisabled={bulk.isAnyBulkBusy}
+                  onToggleSelect={selection.toggleSelect}
                 />
               ))}
             </div>
@@ -286,13 +370,21 @@ export default function ApparelPage() {
             totalPages={totalPages}
             count={count}
             showSummary={false}
+            disabled={bulk.isAnyBulkBusy}
             onPageChange={(next) => {
               setPage(next);
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
           />
+
+          {/* スマホでは一括操作バーが画面下部に固定されるため、一覧の最後が隠れないよう余白を確保する */}
+          {selection.hasSelection && (
+            <div className="h-24 md:hidden" aria-hidden="true"></div>
+          )}
         </>
       )}
+
+      <ProductBulkDialogs bulk={bulk} isTestMode={isTestMode} />
     </AdminShell>
   );
 }

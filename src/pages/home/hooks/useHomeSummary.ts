@@ -161,7 +161,7 @@ export function useHomeSummary(isTestMode: boolean) {
 
   // カテゴリ別商品。各カテゴリの取得は独立しており、
   // 失敗したカテゴリだけを null（＝未取得）のまま残す。
-  // Pokémon Card は複数条件（カテゴリ一致＋旧裏ストレージ取込）を合算する。
+  // 件数はカテゴリ（およびブランド検索など）の条件一致のみで数える。
   useEffect(() => {
     let cancelled = false;
     setCategoryState("loading");

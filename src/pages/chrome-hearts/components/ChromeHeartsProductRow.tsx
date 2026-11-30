@@ -13,6 +13,10 @@ interface ChromeHeartsProductRowProps {
   product: AdminProduct;
   /** 商品詳細へ渡す遷移元（検索・絞り込み・並び順・ページを戻したときに復元する） */
   detailLinkState: unknown;
+  // 複数選択（商品一覧と同じチェックボックス）。未指定なら選択列を出さない。
+  isSelected?: boolean;
+  selectDisabled?: boolean;
+  onToggleSelect?: (productId: string) => void;
 }
 
 function formatPrice(price: number | null | undefined): string {
@@ -45,10 +49,16 @@ function normalizeForCompare(value: string): string {
  *
  * 表示は「画像 > 商品名 > 商品ID > ブランド > 種別 > 公開状態 > 在庫状態 > 販売価格」に絞る。
  * 元データが無い項目は空欄のままにし、存在しない項目の列は作らない。
+ *
+ * スマートフォン（767px以下）は上段（画像・商品名・ID・状態）と
+ * 下段（仕入価格・販売価格）に分けたカード表示にする（PCは従来のテーブル行）。
  */
 export default function ChromeHeartsProductRow({
   product,
   detailLinkState,
+  isSelected = false,
+  selectDisabled = false,
+  onToggleSelect,
 }: ChromeHeartsProductRowProps) {
   const name = getProductDisplayTitle(product);
   const brand = (product.brand ?? "").toString().trim();
@@ -64,97 +74,174 @@ export default function ChromeHeartsProductRow({
   // 売却済みは既存の在庫状態（inventory_status = "sold"）だけで判定する
   // （在庫数0・非公開・アーカイブは売却済み扱いにしない）。
   const isSold = product.inventory_status === "sold";
+  // スマホカードの状態表示（公開状態・在庫状態を1行に並べるだけ。判定は既存値のまま）
+  const statusText = [publishLabel, inventoryLabel].filter(Boolean).join("・");
 
   return (
-    <Link
-      to={`/products/${product.product_id}`}
-      state={detailLinkState}
-      className={`flex cursor-pointer items-center gap-3 border-b border-background-200 px-3 py-2 last:border-b-0 transition-colors hover:bg-background-50 focus:outline-none focus-visible:bg-background-50 ${
+    <div
+      className={`border-b border-background-200 last:border-b-0 ${
         isSold ? "row-sold" : ""
       }`}
     >
-      <ProductThumbnail
-        src={product.main_image_display_url}
-        alt={name}
-        size="xs"
-      />
-
-      {/* 商品名を主役に、商品ID・ブランド・種別を補助情報としてまとめる */}
-      <div className="min-w-0 flex-1">
-        <p
-          title={name}
-          className="truncate text-[13.5px] font-semibold leading-[1.35] text-foreground-950"
-        >
-          {name}
-        </p>
-        <div className="mt-0.5 flex min-w-0 items-center gap-2 overflow-hidden text-[11.5px] leading-[1.5] text-foreground-500">
-          {showBrand && (
-            <span className="min-w-0 max-w-[200px] truncate text-foreground-600">
-              {brand}
+      <div className="flex items-stretch">
+        {/* チェックボックスは行のリンク外に置き、選択操作で詳細へ遷移しないようにする */}
+        {onToggleSelect && (
+          <div className="flex w-9 shrink-0 items-start justify-center pt-2.5 md:items-center md:pt-0">
+            <label className="product-checkbox">
+              <input
+                type="checkbox"
+                checked={isSelected}
+                disabled={selectDisabled}
+                onChange={() => onToggleSelect(product.product_id)}
+                aria-label={`${name} を選択`}
+              />
+              <span className="product-checkbox-box" aria-hidden="true">
+                <i className="ri-check-line"></i>
+              </span>
+            </label>
+          </div>
+        )}
+        <div className="min-w-0 flex-1">
+      {/* スマートフォン: カード表示 */}
+      <Link
+        to={`/products/${product.product_id}`}
+        state={detailLinkState}
+        className="block cursor-pointer px-3 py-2.5 transition-colors hover:bg-background-50 focus:outline-none focus-visible:bg-background-50 md:hidden"
+      >
+        <div className="flex items-start gap-3">
+          <ProductThumbnail
+            src={product.main_image_display_url}
+            alt={name}
+            size="lg"
+          />
+          <div className="min-w-0 flex-1">
+            <p
+              title={name}
+              className="line-clamp-2 text-[13.5px] font-semibold leading-[1.4] text-foreground-950"
+            >
+              {name}
+            </p>
+            <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] leading-[1.5] text-foreground-500">
+              {showBrand && (
+                <span className="max-w-[140px] truncate text-foreground-600">
+                  {brand}
+                </span>
+              )}
+              {categoryLabel !== "" && (
+                <span className="whitespace-nowrap">{categoryLabel}</span>
+              )}
+              <span className="admin-numeric whitespace-nowrap">
+                {product.product_id}
+              </span>
+            </div>
+            {statusText && (
+              <p className="mt-0.5 truncate text-[11.5px] leading-[1.5] text-foreground-500">
+                {statusText}
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="mt-1.5 flex items-baseline justify-between gap-2">
+          <span className="min-w-0 truncate text-[11.5px] text-foreground-500">
+            仕入{" "}
+            <span
+              className={`admin-numeric tabular-nums ${
+                purchasePriceText !== null
+                  ? "text-foreground-700"
+                  : "text-foreground-400"
+              }`}
+            >
+              {purchasePriceText !== null ? purchasePriceText : "未設定"}
             </span>
-          )}
-          {/* 種別は狭い画面では商品名の下、広い画面では専用の列に出す */}
-          {categoryLabel !== "" && (
-            <span className="whitespace-nowrap md:hidden">
-              {categoryLabel}
-            </span>
-          )}
-          {/* 仕入価格は狭い画面では商品名の下、広い画面では専用の列に出す */}
-          <span className="whitespace-nowrap tabular-nums md:hidden">
-            {purchasePriceText !== null
-              ? `仕入 ${purchasePriceText}`
-              : "仕入 未設定"}
           </span>
-          <span className="shrink-0 tabular-nums text-foreground-400">
-            {product.product_id}
+          <span
+            className={`admin-numeric whitespace-nowrap ${
+              priceText !== ""
+                ? "text-[14px] font-semibold text-foreground-950"
+                : "text-[11.5px] font-normal text-foreground-400"
+            }`}
+          >
+            {priceText !== "" ? priceText : "価格未設定"}
           </span>
         </div>
-      </div>
+      </Link>
 
-      <span
-        className={`hidden truncate text-right text-[12px] text-foreground-600 md:block ${CHROME_HEARTS_COL.type}`}
+      {/* PC・タブレット: 従来のテーブル行 */}
+      <Link
+        to={`/products/${product.product_id}`}
+        state={detailLinkState}
+        className="hidden cursor-pointer items-center gap-3 px-3 py-2 transition-colors hover:bg-background-50 focus:outline-none focus-visible:bg-background-50 md:flex"
       >
-        {categoryLabel}
-      </span>
+        <ProductThumbnail
+          src={product.main_image_display_url}
+          alt={name}
+          size="xs"
+        />
 
-      {/* 仕入価格（商品マスタの手入力値）。販売価格と比較しやすいよう右揃え・同じ文字サイズにする */}
-      <span
-        className={`hidden whitespace-nowrap text-right text-[13.5px] tabular-nums md:block ${CHROME_HEARTS_COL.purchase} ${
-          purchasePriceText !== null
-            ? "text-foreground-700"
-            : "text-[11.5px] text-foreground-300"
-        }`}
-      >
-        {purchasePriceText !== null ? purchasePriceText : "未設定"}
-      </span>
+        {/* 商品名を主役に、商品ID・ブランド・種別を補助情報としてまとめる */}
+        <div className="min-w-0 flex-1">
+          <p
+            title={name}
+            className="truncate text-[13.5px] font-semibold leading-[1.35] text-foreground-950"
+          >
+            {name}
+          </p>
+          <div className="mt-0.5 flex min-w-0 items-center gap-2 overflow-hidden text-[11.5px] leading-[1.5] text-foreground-500">
+            {showBrand && (
+              <span className="min-w-0 max-w-[200px] truncate text-foreground-600">
+                {brand}
+              </span>
+            )}
+            <span className="shrink-0 tabular-nums text-foreground-400">
+              {product.product_id}
+            </span>
+          </div>
+        </div>
 
-      {/* 価格は常に表示。狭い画面では在庫状態を価格の下に置き、重要情報を優先する */}
-      <div className={`text-right ${CHROME_HEARTS_COL.price}`}>
         <span
-          className={
-            priceText !== ""
-              ? "text-[13.5px] font-semibold tabular-nums text-foreground-950"
-              : "text-[11.5px] text-foreground-300"
-          }
+          className={`hidden truncate text-right text-[12px] text-foreground-600 md:block ${CHROME_HEARTS_COL.type}`}
         >
-          {priceText !== "" ? priceText : "価格未設定"}
+          {categoryLabel}
         </span>
-        <span className="mt-0.5 block truncate text-[11px] text-foreground-500 sm:hidden">
+
+        {/* 仕入価格（商品マスタの手入力値）。販売価格と比較しやすいよう右揃え・同じ文字サイズにする */}
+        <span
+          className={`hidden whitespace-nowrap text-right text-[13.5px] tabular-nums md:block ${CHROME_HEARTS_COL.purchase} ${
+            purchasePriceText !== null
+              ? "text-foreground-700"
+              : "text-[11.5px] text-foreground-300"
+          }`}
+        >
+          {purchasePriceText !== null ? purchasePriceText : "未設定"}
+        </span>
+
+        {/* 価格は常に表示 */}
+        <div className={`text-right ${CHROME_HEARTS_COL.price}`}>
+          <span
+            className={
+              priceText !== ""
+                ? "text-[13.5px] font-semibold tabular-nums text-foreground-950"
+                : "text-[11.5px] text-foreground-300"
+            }
+          >
+            {priceText !== "" ? priceText : "価格未設定"}
+          </span>
+        </div>
+
+        <span
+          className={`hidden truncate text-right text-[12px] text-foreground-500 lg:block ${CHROME_HEARTS_COL.publish}`}
+        >
+          {publishLabel}
+        </span>
+
+        <span
+          className={`hidden truncate text-right text-[12px] text-foreground-600 md:block ${CHROME_HEARTS_COL.inventory}`}
+        >
           {inventoryLabel}
         </span>
+      </Link>
+        </div>
       </div>
-
-      <span
-        className={`hidden truncate text-right text-[12px] text-foreground-500 lg:block ${CHROME_HEARTS_COL.publish}`}
-      >
-        {publishLabel}
-      </span>
-
-      <span
-        className={`hidden truncate text-right text-[12px] text-foreground-600 sm:block ${CHROME_HEARTS_COL.inventory}`}
-      >
-        {inventoryLabel}
-      </span>
-    </Link>
+    </div>
   );
 }

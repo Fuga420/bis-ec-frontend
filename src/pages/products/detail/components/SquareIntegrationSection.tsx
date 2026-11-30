@@ -481,7 +481,7 @@ export default function SquareIntegrationSection({
                 setIsProdConfirmOpen(true);
               }}
               disabled={prodSyncState === "saving" || isProdReflectDisabled}
-              className="inline-flex h-8 cursor-pointer items-center justify-center whitespace-nowrap rounded-md border border-foreground-400 bg-white px-3.5 text-[12px] font-semibold text-foreground-900 transition-colors hover:bg-background-100 disabled:cursor-not-allowed disabled:border-background-300 disabled:text-foreground-400 disabled:hover:bg-white"
+              className="inline-flex h-8 min-h-[44px] cursor-pointer items-center justify-center whitespace-nowrap rounded-md border border-foreground-400 bg-white px-3.5 text-[12px] font-semibold text-foreground-900 transition-colors hover:bg-background-100 disabled:cursor-not-allowed disabled:border-background-300 disabled:text-foreground-400 disabled:hover:bg-white md:min-h-0"
             >
               {prodSyncState === "saving" ? "反映中" : "Square本番へ反映"}
             </button>
@@ -493,7 +493,7 @@ export default function SquareIntegrationSection({
                 type="button"
                 onClick={handleGenerateSquarePaymentLink}
                 disabled={paymentLinkState === "saving" || isPaymentLinkDisabled}
-                className="inline-flex h-8 min-w-[140px] cursor-pointer items-center justify-center whitespace-nowrap rounded-md border border-background-300 bg-white px-3.5 text-[12px] font-medium text-foreground-800 transition-colors hover:bg-background-100 disabled:cursor-not-allowed disabled:border-background-300 disabled:text-foreground-400 disabled:hover:bg-white"
+                className="inline-flex h-8 min-h-[44px] min-w-[140px] cursor-pointer items-center justify-center whitespace-nowrap rounded-md border border-background-300 bg-white px-3.5 text-[12px] font-medium text-foreground-800 transition-colors hover:bg-background-100 disabled:cursor-not-allowed disabled:border-background-300 disabled:text-foreground-400 disabled:hover:bg-white md:min-h-0"
               >
                 {paymentLinkState === "saving" ? "生成中" : "決済リンクを生成"}
               </button>
@@ -622,8 +622,8 @@ export default function SquareIntegrationSection({
 
       {/* Square本番反映確認ダイアログ */}
       {isProdConfirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-lg border border-background-200 bg-white p-5">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 md:p-4">
+          <div className="bis-modal-panel w-full max-w-md rounded-lg border border-background-200 bg-white p-4 md:p-5">
             <div className="flex items-center gap-2">
               <i className="ri-error-warning-line w-5 h-5 flex items-center justify-center text-red-600"></i>
               <h3 className="text-base font-bold text-foreground-950">

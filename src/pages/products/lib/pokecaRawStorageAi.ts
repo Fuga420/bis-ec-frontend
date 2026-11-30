@@ -24,6 +24,16 @@ export interface PokecaLightFailure {
   error_message: string;
 }
 
+/**
+ * スキップされた商品（skipped_items）。
+ * 失敗とは別枠でサーバーが返す明細をそのまま保持する。
+ */
+export interface PokecaLightSkippedItem {
+  product_id: string;
+  product_name?: string;
+  reason: string;
+}
+
 export interface PokecaLightProductInfo {
   product_id: string;
   product_name?: string;
@@ -62,6 +72,8 @@ export interface PokecaLightWorkerState {
   skippedCount: number;
   productIds: string[];
   failures: PokecaLightFailure[];
+  /** スキップされた商品（skipped_items）。失敗とは別に扱う。 */
+  skippedItems: PokecaLightSkippedItem[];
   /** 商品別の読み取り結果（card_name / card_number / illustrator / candidate_price） */
   items: PokecaLightProductInfo[];
   /**
@@ -291,6 +303,52 @@ function normalizeProductInfos(
   return result;
 }
 
+const SKIPPED_ARRAY_KEYS = ["skipped_items", "skipped"];
+
+function normalizeSkippedItem(entry: unknown): PokecaLightSkippedItem | null {
+  const obj = asObject(entry);
+  if (!obj) return null;
+  const productId =
+    pickFirstString(obj, ["product_id", "productId", "id"]) ?? "";
+  const reason =
+    pickFirstString(obj, [
+      "reason",
+      "skip_reason",
+      "error_message",
+      "message",
+      "detail",
+      "status",
+    ]) ?? "スキップ";
+  if (!productId && !reason) return null;
+  return {
+    product_id: productId,
+    product_name:
+      pickFirstString(obj, ["product_name", "name", "title"]) ?? undefined,
+    reason,
+  };
+}
+
+/** skipped_items（配列）を正規化する。件数だけの `skipped` は配列でないため無視する。 */
+function normalizeSkippedItems(
+  obj: Record<string, unknown>
+): PokecaLightSkippedItem[] {
+  const result: PokecaLightSkippedItem[] = [];
+  const seen = new Set<string>();
+  SKIPPED_ARRAY_KEYS.forEach((key) => {
+    const list = obj[key];
+    if (!Array.isArray(list)) return;
+    list.forEach((entry) => {
+      const skipped = normalizeSkippedItem(entry);
+      if (!skipped) return;
+      const dedupeKey = skipped.product_id || skipped.reason;
+      if (seen.has(dedupeKey)) return;
+      seen.add(dedupeKey);
+      result.push(skipped);
+    });
+  });
+  return result;
+}
+
 function resolveStatus(
   obj: Record<string, unknown>,
   counts: {
@@ -457,7 +515,7 @@ export function normalizePokecaLightWorkerState(
     ]) ?? 0;
   const failed =
     pickCount(obj, ["failed_count", "failure_count", "failed", "error_count"]) ?? 0;
-  const skipped =
+  let skipped =
     pickCount(obj, ["skipped_count", "skipped", "skip_count"]) ?? 0;
 
   // 生命周期の合図（未試行のまま残っている商品を件数差として扱わないために使う）
@@ -474,6 +532,22 @@ export function normalizePokecaLightWorkerState(
   );
 
   const failures = normalizeFailures(obj);
+  // skipped_items は worker_state の外（応答トップレベル）に置かれる場合もあるため補完する。
+  let skippedItems = normalizeSkippedItems(obj);
+  if (skippedItems.length === 0) {
+    for (const source of fallbackSources) {
+      const parsed = normalizeSkippedItems(source);
+      if (parsed.length > 0) {
+        skippedItems = parsed;
+        break;
+      }
+    }
+  }
+  // 集計値が無い応答でも、skipped_items があればその件数を使う。
+  if (skipped === 0 && skippedItems.length > 0) {
+    skipped = skippedItems.length;
+  }
+
   const resolvedProcessed =
     processed ?? Math.min(total, success + failed + skipped);
 
@@ -520,6 +594,7 @@ export function normalizePokecaLightWorkerState(
     failed > 0 ||
     skipped > 0 ||
     failures.length > 0 ||
+    skippedItems.length > 0 ||
     priceFoundCount !== null ||
     illustratorCounts.length > 0 ||
     attempted !== null ||
@@ -547,6 +622,7 @@ export function normalizePokecaLightWorkerState(
     skippedCount: skipped,
     productIds,
     failures,
+    skippedItems,
     items: normalizeProductInfos(obj),
     priceFoundCount,
     illustratorCounts,
@@ -642,6 +718,8 @@ export async function runPokecaLight(params: {
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       ...authHeaders,
+      // 管理画面の共有パスワードも併せて送る（通常版AI生成と同じ認証の揃え方）。
+      ...getAdminReadHeaders(),
     },
     body: JSON.stringify({
       product_ids: params.productIds,
@@ -683,11 +761,12 @@ export interface PokecaLightStatusResult {
  */
 export async function fetchPokecaLightStatus(): Promise<PokecaLightStatusResult> {
   // status は管理読み取りAPI。一覧取得と同じ X-Admin-Password で認証する。
+  const backendHeaders = await getBackendWriteAuthHeaders();
   const response = await fetch(
     `${PRODUCTS_READ_API_URL}${POKECA_LIGHT_STATUS_PATH}`,
     {
       method: "GET",
-      headers: { ...getAdminReadHeaders() },
+      headers: { ...backendHeaders, ...getAdminReadHeaders() },
     }
   );
 

@@ -1,15 +1,18 @@
-import { pickRawStorageProducts } from "./rawStorage";
+import { isPokecaRawStorageProduct } from "@/pages/products/lib/pokecaRawStorage";
+import {
+  isCurrentStorageProduct,
+  pickCurrentStorageProducts,
+  pickRawStorageProducts,
+} from "./rawStorage";
 import type { AdminProduct } from "@/pages/products/types";
 
 /**
  * ストレージ内の区分（サブタブ）。
  *
- * 現在確定している分類条件は「旧裏ストレージ」だけなので、
- * 区分ごとの「一覧の対象」「ライト版AIの対象と一致するか」をここ1か所に集約する。
- * 現行ストレージの判定ルールが確定したら、
- *   1) STORAGE_SCOPES の classified を true にする
- *   2) filterProductsByScope に現行の判定を1行足す
- * だけで画面側の構造を変えずに統合できる。
+ * 分類条件をここ1か所に集約する。
+ *   旧裏: storage_location が「旧裏ストレージ/」で始まる商品
+ *   現行: 数量管理商品（stock_quantity が null でない商品）から旧裏を除いたもの
+ *   すべて: 旧裏と現行の合計（どちらにも該当しない商品は含めない）
  */
 export type StorageScopeKey = "all" | "old" | "current";
 
@@ -30,7 +33,7 @@ export const STORAGE_SCOPES: StorageScopeDefinition[] = [
     label: "すべて",
     classified: true,
     supportsLightAi: false,
-    hint: "現在分類できる商品（旧裏ストレージ）を表示しています",
+    hint: "旧裏ストレージと現行ストレージの商品をまとめて表示しています",
   },
   {
     key: "old",
@@ -42,9 +45,9 @@ export const STORAGE_SCOPES: StorageScopeDefinition[] = [
   {
     key: "current",
     label: "現行",
-    classified: false,
+    classified: true,
     supportsLightAi: false,
-    hint: "現行ストレージの分類条件は準備中です",
+    hint: "数量が登録されている商品（数量管理商品）",
   },
 ];
 
@@ -62,14 +65,19 @@ export function getStorageScope(
 /**
  * 区分ごとの一覧対象を返す。
  *
- * 「旧裏」= storage_location が「旧裏ストレージ/」で始まる商品（既存の判定をそのまま使用）。
- * 「すべて」= 現時点で判定できる商品の合計。現行が未分類のため、結果的に旧裏と同じ。
- * 「現行」= 判定条件が未確定のため空（推測で分類しない）。
+ * 「旧裏」= storage_location が「旧裏ストレージ/」で始まる商品。
+ * 「現行」= 数量管理商品（stock_quantity が null でない）から旧裏を除いた商品。
+ * 「すべて」= 旧裏と現行の合計（同じ商品を二重に数えない）。
  */
 export function filterProductsByScope(
   products: AdminProduct[],
   scope: StorageScopeKey
 ): AdminProduct[] {
-  if (scope === "current") return [];
-  return pickRawStorageProducts(products);
+  if (scope === "old") return pickRawStorageProducts(products);
+  if (scope === "current") return pickCurrentStorageProducts(products);
+  return products.filter(
+    (product) =>
+      isCurrentStorageProduct(product) ||
+      isPokecaRawStorageProduct(product)
+  );
 }

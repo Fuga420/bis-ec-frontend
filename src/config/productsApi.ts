@@ -1,6 +1,20 @@
 import { GOOGLE_SHEETS_WEBHOOK_URL } from "./googleSheets";
 import { getBackendWriteAuthHeaders } from "@/lib/supabaseClient";
-import { getAdminReadHeaders, notifyAdminUnauthorized } from "@/lib/adminAuth";
+import {
+  getAdminReadHeaders,
+  notifyAdminUnauthorized,
+} from "@/lib/adminAuth";
+
+/**
+ * Cloud Run 管理API向けの認証ヘッダー。
+ * - Readdy Backend の接続資格情報・セッションJWT（apikey / Authorization）
+ * - 管理画面の共有パスワード（X-Admin-Password。localStorage の bis.admin.lock.v1）
+ * の両方をマージして返す。AIバッチ系は管理パスワードが無いと 401 になるため必須。
+ */
+async function getCloudRunAuthHeaders(): Promise<Record<string, string>> {
+  const backendHeaders = await getBackendWriteAuthHeaders();
+  return { ...backendHeaders, ...getAdminReadHeaders() };
+}
 
 /**
  * 商品マスターAPI（Cloud Run + Supabase）のエンドポイント。
@@ -315,7 +329,7 @@ export async function createDraftProductViaApi(
       body: JSON.stringify(payload),
     });
   }
-  const authHeaders = await getBackendWriteAuthHeaders();
+  const authHeaders = await getCloudRunAuthHeaders();
   return fetch(`${PRODUCTS_READ_API_URL}/products`, {
     method: "POST",
     headers: {
@@ -345,7 +359,7 @@ export async function updateDraftProductViaApi(
       }),
     });
   }
-  const authHeaders = await getBackendWriteAuthHeaders();
+  const authHeaders = await getCloudRunAuthHeaders();
   return fetch(
     `${PRODUCTS_READ_API_URL}/products/${encodeURIComponent(id)}/update`,
     {
@@ -375,7 +389,7 @@ export async function importProductByImagesViaApi(
       }),
     });
   }
-  const authHeaders = await getBackendWriteAuthHeaders();
+  const authHeaders = await getCloudRunAuthHeaders();
   return fetch(`${PRODUCTS_READ_API_URL}/products/import`, {
     method: "POST",
     headers: {
@@ -405,7 +419,7 @@ export async function updateProductImagesViaApi(
       }),
     });
   }
-  const authHeaders = await getBackendWriteAuthHeaders();
+  const authHeaders = await getCloudRunAuthHeaders();
   return fetch(
     `${PRODUCTS_READ_API_URL}/products/${encodeURIComponent(id)}/images`,
     {
@@ -438,7 +452,7 @@ export async function updateDraftInventoryStatusViaApi(
       }),
     });
   }
-  const authHeaders = await getBackendWriteAuthHeaders();
+  const authHeaders = await getCloudRunAuthHeaders();
   return fetch(
     `${PRODUCTS_READ_API_URL}/products/${encodeURIComponent(
       id
@@ -473,7 +487,7 @@ export async function updateDraftRecordStatusViaApi(
       }),
     });
   }
-  const authHeaders = await getBackendWriteAuthHeaders();
+  const authHeaders = await getCloudRunAuthHeaders();
   return fetch(
     `${PRODUCTS_READ_API_URL}/products/${encodeURIComponent(id)}/record-status`,
     {
@@ -496,7 +510,7 @@ export async function generateProductAiDraftViaApi(
   payload?: Record<string, unknown>
 ): Promise<Response> {
   const id = productId.trim();
-  const authHeaders = await getBackendWriteAuthHeaders();
+  const authHeaders = await getCloudRunAuthHeaders();
   return fetch(
     `${PRODUCTS_READ_API_URL}/products/${encodeURIComponent(id)}/ai-draft/generate`,
     {
@@ -522,7 +536,7 @@ export async function confirmProductAiDraftViaApi(
   payload: Record<string, unknown>
 ): Promise<Response> {
   const id = productId.trim();
-  const authHeaders = await getBackendWriteAuthHeaders();
+  const authHeaders = await getCloudRunAuthHeaders();
   return fetch(
     `${PRODUCTS_READ_API_URL}/products/${encodeURIComponent(id)}/ai-draft/confirm`,
     {
@@ -548,7 +562,7 @@ export async function getProductAiDraftViaApi(
   const query = trimmedDraftId
     ? `?draft_id=${encodeURIComponent(trimmedDraftId)}`
     : "";
-  const authHeaders = await getBackendWriteAuthHeaders();
+  const authHeaders = await getCloudRunAuthHeaders();
   return fetch(
     `${PRODUCTS_READ_API_URL}/products/${encodeURIComponent(id)}/ai-draft${query}`,
     {
@@ -568,7 +582,7 @@ export async function saveProductAiSelectedImagesViaApi(
   selectedImageIds: string[]
 ): Promise<Response> {
   const id = productId.trim();
-  const authHeaders = await getBackendWriteAuthHeaders();
+  const authHeaders = await getCloudRunAuthHeaders();
   return fetch(
     `${PRODUCTS_READ_API_URL}/products/${encodeURIComponent(id)}/ai-selected-images`,
     {
@@ -591,7 +605,7 @@ export async function saveProductAiSelectedImagesViaApi(
 export async function createProductAiDraftBatchViaApi(
   payload: Record<string, unknown>
 ): Promise<Response> {
-  const authHeaders = await getBackendWriteAuthHeaders();
+  const authHeaders = await getCloudRunAuthHeaders();
   return fetch(`${PRODUCTS_READ_API_URL}/ai-batches`, {
     method: "POST",
     headers: {
@@ -610,12 +624,12 @@ export async function getProductAiDraftBatchViaApi(
   testOnly?: boolean
 ): Promise<Response> {
   const id = batchId.trim();
-  const authHeaders = await getBackendWriteAuthHeaders();
+  const authHeaders = await getCloudRunAuthHeaders();
   const query =
     typeof testOnly === "boolean"
       ? `?test_only=${testOnly ? "true" : "false"}`
       : "";
-  return fetch(
+  const response = await fetch(
     `${PRODUCTS_READ_API_URL}/ai-batches/${encodeURIComponent(id)}${query}`,
     {
       method: "GET",
@@ -624,6 +638,11 @@ export async function getProductAiDraftBatchViaApi(
       },
     }
   );
+  // 401 = パスワード不一致・期限切れ。保持を消してロック画面へ戻す。
+  if (response.status === 401) {
+    notifyAdminUnauthorized();
+  }
+  return response;
 }
 
 /**
@@ -634,7 +653,7 @@ export async function retryProductAiDraftBatchViaApi(
   payload: Record<string, unknown>
 ): Promise<Response> {
   const id = batchId.trim();
-  const authHeaders = await getBackendWriteAuthHeaders();
+  const authHeaders = await getCloudRunAuthHeaders();
   return fetch(
     `${PRODUCTS_READ_API_URL}/ai-batches/${encodeURIComponent(id)}/retry`,
     {
@@ -655,7 +674,7 @@ export async function retryProductAiDraftBatchViaApi(
 export async function createAiBatchScheduleViaApi(
   payload: Record<string, unknown>
 ): Promise<Response> {
-  const authHeaders = await getBackendWriteAuthHeaders();
+  const authHeaders = await getCloudRunAuthHeaders();
   return fetch(`${PRODUCTS_READ_API_URL}/ai-batch-schedules`, {
     method: "POST",
     headers: {
@@ -673,13 +692,13 @@ export async function listAiBatchRunsViaApi(params: {
   testOnly?: boolean;
   limit?: number;
 }): Promise<Response> {
-  const authHeaders = await getBackendWriteAuthHeaders();
+  const authHeaders = await getCloudRunAuthHeaders();
   const search = new URLSearchParams();
   search.set("test_only", params.testOnly === true ? "true" : "false");
   if (params.limit != null) {
     search.set("limit", String(params.limit));
   }
-  return fetch(
+  const response = await fetch(
     `${PRODUCTS_READ_API_URL}/ai-batch-runs?${search.toString()}`,
     {
       method: "GET",
@@ -688,6 +707,11 @@ export async function listAiBatchRunsViaApi(params: {
       },
     }
   );
+  // 401 = パスワード不一致・期限切れ。保持を消してロック画面へ戻す。
+  if (response.status === 401) {
+    notifyAdminUnauthorized();
+  }
+  return response;
 }
 
 /**
@@ -697,7 +721,7 @@ export async function listAiBatchSchedulesViaApi(params: {
   testOnly?: boolean;
   limit?: number;
 }): Promise<Response> {
-  const authHeaders = await getBackendWriteAuthHeaders();
+  const authHeaders = await getCloudRunAuthHeaders();
   const search = new URLSearchParams();
   search.set("test_only", params.testOnly === true ? "true" : "false");
   if (params.limit != null) {
@@ -722,7 +746,7 @@ export async function getAiBatchScheduleViaApi(
   testOnly?: boolean
 ): Promise<Response> {
   const id = scheduleId.trim();
-  const authHeaders = await getBackendWriteAuthHeaders();
+  const authHeaders = await getCloudRunAuthHeaders();
   const query =
     typeof testOnly === "boolean"
       ? `?test_only=${testOnly ? "true" : "false"}`
@@ -746,7 +770,7 @@ export async function cancelAiBatchScheduleViaApi(
   testOnly?: boolean
 ): Promise<Response> {
   const id = scheduleId.trim();
-  const authHeaders = await getBackendWriteAuthHeaders();
+  const authHeaders = await getCloudRunAuthHeaders();
   return fetch(
     `${PRODUCTS_READ_API_URL}/ai-batch-schedules/${encodeURIComponent(id)}/cancel`,
     {
@@ -762,4 +786,175 @@ export async function cancelAiBatchScheduleViaApi(
   );
 }
 
+/**
+ * AI一括生成の実行履歴1件の明細取得（通常版・ライト版の両方）。
+ * 確定形状: バッチ明細は GET /ai-batches/<batch_id> から取得する。
+ * items[].status に "skipped" が含まれ、スキップ・失敗の理由は
+ * error_code / error_message に入る。skipped_count / processed_count も返る。
+ */
+export async function getAiBatchDetailViaApi(
+  batchId: string
+): Promise<Response> {
+  const id = batchId.trim();
+  const authHeaders = await getCloudRunAuthHeaders();
+  const response = await fetch(
+    `${PRODUCTS_READ_API_URL}/ai-batches/${encodeURIComponent(id)}`,
+    {
+      method: "GET",
+      headers: {
+        ...authHeaders,
+      },
+    }
+  );
+  // 401 = パスワード不一致・期限切れ。保持を消してロック画面へ戻す。
+  if (response.status === 401) {
+    notifyAdminUnauthorized();
+  }
+  return response;
+}
 
+
+// =============================================================================
+// ポケカ一括取込（DriveフォルダのスキャンPDF）
+// AIバッチ系と同じ認証（接続資格情報 + 管理パスワード）で呼び出す。
+// 401 は保持を消してロック画面へ戻す。
+// =============================================================================
+
+async function fetchCloudRun(
+  path: string,
+  init?: { method?: "GET" | "POST" | "PATCH" | "DELETE"; body?: unknown }
+): Promise<Response> {
+  const authHeaders = await getCloudRunAuthHeaders();
+  const hasBody = init?.body !== undefined;
+  const response = await fetch(`${PRODUCTS_READ_API_URL}${path}`, {
+    method: init?.method ?? "GET",
+    headers: {
+      ...(hasBody
+        ? { "Content-Type": "application/json; charset=utf-8" }
+        : {}),
+      ...authHeaders,
+    },
+    body: hasBody ? JSON.stringify(init?.body) : undefined,
+  });
+  if (response.status === 401) {
+    notifyAdminUnauthorized();
+  }
+  return response;
+}
+
+/**
+ * POST /bulk-imports/precheck
+ * フォルダ内のPDF件数・取込対象・形式外れ・取込済みの事前確認と、サンプルファイル名の取得。
+ */
+export async function precheckBulkImportViaApi(
+  payload: Record<string, unknown>
+): Promise<Response> {
+  return fetchCloudRun("/bulk-imports/precheck", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+/**
+ * POST /bulk-imports
+ * 一括取込ジョブの開始。
+ */
+export async function createBulkImportViaApi(
+  payload: Record<string, unknown>
+): Promise<Response> {
+  return fetchCloudRun("/bulk-imports", { method: "POST", body: payload });
+}
+
+/**
+ * GET /bulk-imports
+ * 一括取込ジョブの履歴一覧。
+ */
+export async function listBulkImportsViaApi(
+  limit?: number
+): Promise<Response> {
+  const query =
+    typeof limit === "number" && Number.isFinite(limit)
+      ? `?limit=${encodeURIComponent(String(limit))}`
+      : "";
+  return fetchCloudRun(`/bulk-imports${query}`);
+}
+
+/**
+ * GET /bulk-imports/:jobId
+ * ジョブ詳細（items、数量管理は clusters を含む）。
+ */
+export async function getBulkImportViaApi(
+  jobId: string
+): Promise<Response> {
+  const id = jobId.trim();
+  return fetchCloudRun(`/bulk-imports/${encodeURIComponent(id)}`);
+}
+
+/**
+ * POST /bulk-imports/:jobId/confirm
+ * 数量管理ジョブのクラスタ確認結果を確定する。
+ */
+export async function confirmBulkImportViaApi(
+  jobId: string,
+  payload: Record<string, unknown>
+): Promise<Response> {
+  const id = jobId.trim();
+  return fetchCloudRun(
+    `/bulk-imports/${encodeURIComponent(id)}/confirm`,
+    { method: "POST", body: payload }
+  );
+}
+
+/**
+ * POST /products/:productId/stock-quantity
+ * 数量管理商品の在庫数量を保存する。
+ */
+export async function updateProductStockQuantityViaApi(
+  productId: string,
+  stockQuantity: number
+): Promise<Response> {
+  const id = productId.trim();
+  return fetchCloudRun(
+    `/products/${encodeURIComponent(id)}/stock-quantity`,
+    { method: "POST", body: { stock_quantity: stockQuantity } }
+  );
+}
+
+// =============================================================================
+// シリーズ名対応表（セット記号 → シリーズ名）
+// ポケカ一括取込の数量管理で使う対応表を管理画面から参照・更新する。
+// =============================================================================
+
+/** GET /series-name-map（set_code 昇順） */
+export async function listSeriesNameMapViaApi(): Promise<Response> {
+  return fetchCloudRun("/series-name-map");
+}
+
+/** POST /series-name-map（重複は 409） */
+export async function createSeriesNameMapEntryViaApi(
+  payload: Record<string, unknown>
+): Promise<Response> {
+  return fetchCloudRun("/series-name-map", { method: "POST", body: payload });
+}
+
+/** PATCH /series-name-map/:set_code（部分更新） */
+export async function updateSeriesNameMapEntryViaApi(
+  setCode: string,
+  payload: Record<string, unknown>
+): Promise<Response> {
+  const code = setCode.trim();
+  return fetchCloudRun(`/series-name-map/${encodeURIComponent(code)}`, {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
+/** DELETE /series-name-map/:set_code */
+export async function deleteSeriesNameMapEntryViaApi(
+  setCode: string
+): Promise<Response> {
+  const code = setCode.trim();
+  return fetchCloudRun(`/series-name-map/${encodeURIComponent(code)}`, {
+    method: "DELETE",
+  });
+}

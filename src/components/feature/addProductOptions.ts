@@ -36,6 +36,12 @@ export const BASE_ADD_PRODUCT_OPTIONS: AddProductOption[] = [
     description: "画像セットから下書きをまとめて取り込みます",
     to: "/import",
   },
+  {
+    key: "bulk-import-drive",
+    label: "ポケカ一括取込（Driveフォルダ）",
+    description: "DriveフォルダのスキャンPDFからまとめて取り込みます",
+    to: "/bulk-import",
+  },
 ];
 
 interface CategoryAddProductConfig {
@@ -57,7 +63,7 @@ const CATEGORY_ADD_OPTIONS: CategoryAddProductConfig[] = [
         // 既存のポケカ専用取込（箱番・枝番の素地取込）のまま。
         // 名称だけメニューの表記に揃え、区別は補助文で残す。
         label: "ポケカ一括取込",
-        description: "箱番・枝番の素地をまとめて取り込みます",
+        description: "箱番・枝番の素地を画像から取り込みます",
         // 従来ヘッダーに独立していた取込ボタンと同じ遷移先・パラメータ
         to: "/import?mode=pokeca_raw_storage",
       },

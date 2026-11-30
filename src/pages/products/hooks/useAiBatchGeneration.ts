@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   AiBatchDisplayItem,
+  AiBatchLightRunDetail,
   AiBatchOverallStatus,
   AiBatchProgressResponse,
   AiBatchRunSummary,
@@ -27,7 +28,9 @@ import {
   createRequestId,
   getAiBatchSchedule,
   getAiProductDraftBatch,
+  getAiBatchRunDetail,
   isDefinitiveBatchPollError,
+  isLightRunSummary,
   isTerminalBatchStatus,
   listAiBatchRuns,
   recordGasContractViolations,
@@ -286,8 +289,12 @@ function pickAutoRestoreRun(
 ): AiBatchRunSummary | null {
   if (list.length === 0) return null;
 
+  // ライト版は専用の進捗バーで表示するため、通常版バーの自動復元対象からは除く。
+  const candidates = list.filter((run) => !isLightRunSummary(run));
+  if (candidates.length === 0) return null;
+
   // 1. 現在処理中・受付待ち・開始処理中のジョブ（即時・予約の両方）を最優先
-  const running = list.find(
+  const running = candidates.find(
     (r) =>
       r.overall_status === "processing" ||
       r.overall_status === "queued" ||
@@ -297,7 +304,7 @@ function pickAutoRestoreRun(
   if (running && !isRunBannerDismissed(running)) return running;
 
   // 2. 開始待ちの予約（最も開始予定が近いもの）
-  const scheduledList = list
+  const scheduledList = candidates
     .filter((r) => r.overall_status === "scheduled" && !isRunBannerDismissed(r))
     .sort((a, b) =>
       String(a.scheduled_at ?? "").localeCompare(String(b.scheduled_at ?? ""))
@@ -305,7 +312,7 @@ function pickAutoRestoreRun(
   if (scheduledList.length > 0) return scheduledList[0];
 
   // 3. 最新の完了・一部失敗・失敗（即時・予約の両方。まだ閉じていない場合は結果を表示）
-  const latestTerminal = list.find(
+  const latestTerminal = candidates.find(
     (r) =>
       (r.overall_status === "completed" ||
         r.overall_status === "partially_failed" ||
@@ -327,7 +334,16 @@ export function useAiBatchGeneration(isTestMode = false) {
   const [canCancelSchedule, setCanCancelSchedule] = useState(false);
   const [dispatchErrorMessage, setDispatchErrorMessage] = useState("");
   const [runs, setRuns] = useState<AiBatchRunSummary[]>([]);
-
+  // 実行履歴の取得に失敗した場合のメッセージ（空表示と区別する）
+  const [runsError, setRunsError] = useState("");
+  // ライト版の実行履歴を選択したときの明細（同じダイアログ内で表示する）
+  const [lightRunDetail, setLightRunDetail] =
+    useState<AiBatchLightRunDetail | null>(null);
+  const [lightRunKey, setLightRunKey] = useState<string | null>(null);
+  const [isLightRunLoading, setIsLightRunLoading] = useState(false);
+  const [lightRunError, setLightRunError] = useState("");
+  // ライト版明細の取得順序（古い取得結果で画面を上書きしないための番号）
+  const lightRequestSeqRef = useRef(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
@@ -453,8 +469,14 @@ export function useAiBatchGeneration(isTestMode = false) {
         });
         const list = Array.isArray(res.runs) ? res.runs : [];
         setRuns(list);
+        setRunsError("");
         return list;
-      } catch {
+      } catch (err) {
+        setRunsError(
+          err instanceof Error && err.message
+            ? err.message
+            : "実行履歴を取得できませんでした。"
+        );
         return [];
       }
     },
@@ -823,6 +845,10 @@ export function useAiBatchGeneration(isTestMode = false) {
         setBatchStatus(res.status ?? "queued");
         setBatchId(newBatchId);
         setPollToken((t) => t + 1);
+        lightRequestSeqRef.current += 1;
+        setLightRunKey(null);
+        setLightRunDetail(null);
+        setLightRunError("");
         void refreshRuns(testOnly);
         return true;
       } catch (err) {
@@ -907,6 +933,10 @@ export function useAiBatchGeneration(isTestMode = false) {
         setNoticeMessage("");
         applyScheduleDetailToState(detail);
         setPollToken((t) => t + 1);
+        lightRequestSeqRef.current += 1;
+        setLightRunKey(null);
+        setLightRunDetail(null);
+        setLightRunError("");
         void refreshRuns(testOnly);
         return true;
       } catch (err) {
@@ -959,10 +989,53 @@ export function useAiBatchGeneration(isTestMode = false) {
 
   // サーバーに保存されている任意の即時実行または予約（`schedule:<id>` / `batch:<id>`）を選択して表示する
   const selectRun = useCallback(
-    async (runKey: string) => {
+    async (runKey: string, runOverride?: AiBatchRunSummary) => {
       if (!runKey) return;
       setErrorMessage("");
       setPollError("");
+
+      // ライト版の実行は専用の明細取得（確定形状: GET /ai-batches/<batch_id>）で同じダイアログに表示する
+      const matched =
+        runOverride ?? runs.find((run) => run.run_key === runKey);
+      const isLight = matched
+        ? isLightRunSummary(matched)
+        : runKey.startsWith("light:") || runKey.startsWith("lite:");
+      if (isLight) {
+        const seq = lightRequestSeqRef.current + 1;
+        lightRequestSeqRef.current = seq;
+        setLightRunKey(runKey);
+        setLightRunDetail(null);
+        setLightRunError("");
+        setIsLightRunLoading(true);
+        // batch_id は一覧の各 run に含まれる。無い場合だけ run_key から復元する。
+        const lightBatchId =
+          (matched?.batch_id ?? "").trim() ||
+          runKey.replace(/^(light|lite):/, "");
+        try {
+          const detail = await getAiBatchRunDetail(lightBatchId, runKey);
+          if (lightRequestSeqRef.current !== seq) return;
+          setLightRunDetail(detail);
+        } catch (err) {
+          if (lightRequestSeqRef.current !== seq) return;
+          setLightRunDetail(null);
+          setLightRunError(
+            err instanceof Error && err.message
+              ? err.message
+              : "実行履歴の明細を取得できませんでした。"
+          );
+        } finally {
+          if (lightRequestSeqRef.current === seq) {
+            setIsLightRunLoading(false);
+          }
+        }
+        return;
+      }
+
+      // 通常版へ切り替えたら、進行中のライト版取得結果は破棄する
+      lightRequestSeqRef.current += 1;
+      setLightRunKey(null);
+      setLightRunDetail(null);
+      setLightRunError("");
       try {
         if (runKey.startsWith("schedule:")) {
           const sid = runKey.slice("schedule:".length);
@@ -987,7 +1060,7 @@ export function useAiBatchGeneration(isTestMode = false) {
         );
       }
     },
-    [isTestMode, applyScheduleDetailToState, applyImmediateProgressToState]
+    [isTestMode, runs, applyScheduleDetailToState, applyImmediateProgressToState]
   );
 
   const retryFailed = useCallback(async () => {
@@ -1041,6 +1114,11 @@ export function useAiBatchGeneration(isTestMode = false) {
     canCancelSchedule,
     dispatchErrorMessage,
     runs,
+    runsError,
+    lightRunDetail,
+    lightRunKey,
+    isLightRunLoading,
+    lightRunError,
     isSubmitting,
     isCancelling,
     isPolling,

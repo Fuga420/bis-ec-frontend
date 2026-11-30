@@ -1285,8 +1285,8 @@ export default function RegisterPage() {
         </div>
       {/* AI候補の上書き確認モーダル */}
       {isApplyConfirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-lg border border-background-200 bg-white p-5">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 md:p-4">
+          <div className="bis-modal-panel w-full max-w-md rounded-lg border border-background-200 bg-white p-4 md:p-5">
             <div className="flex items-center gap-2">
               <i className="ri-error-warning-line w-5 h-5 flex items-center justify-center text-accent-600"></i>
               <h3 className="text-base font-semibold text-foreground-950">
@@ -1323,8 +1323,8 @@ export default function RegisterPage() {
 
       {/* 完了モーダル */}
       {completion && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-lg bg-white p-6 text-center">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 md:p-4">
+          <div className="bis-modal-panel w-full max-w-md rounded-lg bg-white p-5 text-center md:p-6">
             <span
               className={`mx-auto flex h-14 w-14 items-center justify-center rounded-full ${
                 completion.type === "success"

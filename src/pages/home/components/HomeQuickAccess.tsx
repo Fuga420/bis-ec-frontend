@@ -5,21 +5,22 @@ const QUICK_LINKS = [
   { label: "商品登録", to: "/register" },
   { label: "画像だけ取込", to: "/import" },
   { label: "仕入・書類", to: "/documents" },
-  { label: "Pokémon Card", to: "/pokeca" },
+  { label: "Pokémon Card", to: "/pokeka" },
 ];
 
 /**
  * よく使う機能への導線。アイコンや説明文は付けず、
- * 高さ34pxの文字だけの小さなリンクを折り返しで並べる。
+ * スマートフォンは2列×2行、タブレット以上は従来どおり横並びの小さなリンク。
+ * タップ領域は共通のスマートフォン用ルール（44px）に従う。
  */
 export default function HomeQuickAccess() {
   return (
-    <ul className="flex flex-wrap gap-2">
+    <ul className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
       {QUICK_LINKS.map((item) => (
         <li key={item.to} className="min-w-0">
           <Link
             to={item.to}
-            className="bis-btn bis-btn-secondary bis-btn-sm cursor-pointer"
+            className="bis-btn bis-btn-secondary bis-btn-sm w-full cursor-pointer sm:w-auto"
           >
             <span className="truncate">{item.label}</span>
           </Link>

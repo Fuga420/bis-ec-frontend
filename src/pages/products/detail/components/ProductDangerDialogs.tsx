@@ -61,8 +61,8 @@ export default function ProductDangerDialogs({
     <>
       {/* アーカイブ確認ダイアログ */}
       {isArchiveOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-lg border border-background-200 bg-white p-5">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 md:p-4">
+          <div className="bis-modal-panel w-full max-w-md rounded-lg border border-background-200 bg-white p-4 md:p-5">
             <div className="flex items-center gap-2">
               <i className="ri-error-warning-line w-5 h-5 flex items-center justify-center text-red-600"></i>
               <h3 className="text-base font-bold text-foreground-950">
@@ -120,8 +120,8 @@ export default function ProductDangerDialogs({
 
       {/* 再有効化（復元）確認ダイアログ（Square連携済みのみ） */}
       {isRestoreOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-lg border border-background-200 bg-white p-5">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 md:p-4">
+          <div className="bis-modal-panel w-full max-w-md rounded-lg border border-background-200 bg-white p-4 md:p-5">
             <div className="flex items-center gap-2">
               <i className="ri-refresh-line w-5 h-5 flex items-center justify-center text-primary-600"></i>
               <h3 className="text-base font-bold text-foreground-950">
@@ -195,8 +195,8 @@ export default function ProductDangerDialogs({
 
       {/* 完全削除確認ダイアログ */}
       {isDeleteOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-lg border border-background-200 bg-white p-5">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 md:p-4">
+          <div className="bis-modal-panel w-full max-w-md rounded-lg border border-background-200 bg-white p-4 md:p-5">
             <div className="flex items-center gap-2">
               <i className="ri-error-warning-line w-5 h-5 flex items-center justify-center text-red-600"></i>
               <h3 className="text-base font-bold text-foreground-950">

@@ -167,7 +167,7 @@ export default function ImportSetCard({
             type="button"
             onClick={onRemove}
             disabled={disabled || isProcessing}
-            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-background-300 text-foreground-500 transition-colors hover:bg-background-100 disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border border-background-300 text-foreground-500 transition-colors hover:bg-background-100 disabled:cursor-not-allowed disabled:opacity-40 md:h-7 md:w-7"
             title="このセットを削除"
           >
             <i className="ri-delete-bin-6-line w-4 h-4 flex items-center justify-center"></i>

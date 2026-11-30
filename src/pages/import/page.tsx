@@ -26,7 +26,7 @@ export default function ImportPage() {
   const returnTarget =
     readAddProductReturn(location.state) ??
     (isPokeca
-      ? { label: "Pokémon Card", to: "/pokeca" }
+      ? { label: "Pokémon Card", to: "/pokeka" }
       : { label: "すべての商品", to: "/products" });
 
   const { isTestMode } = useOperatingMode();
@@ -194,7 +194,7 @@ export default function ImportPage() {
           type="button"
           onClick={importer.addSet}
           disabled={isImporting}
-          className="mt-3 flex w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border-2 border-dashed border-background-300 bg-background-50 py-3 text-sm font-bold text-foreground-700 transition-colors hover:border-primary-400 hover:bg-background-100 disabled:cursor-not-allowed disabled:opacity-50"
+          className="mt-3 flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border-2 border-dashed border-background-300 bg-background-50 py-3 text-sm font-bold text-foreground-700 transition-colors hover:border-primary-400 hover:bg-background-100 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <i className="ri-add-line w-4 h-4 flex items-center justify-center"></i>
           商品セットを追加
@@ -298,7 +298,7 @@ export default function ImportPage() {
               type="button"
               onClick={importer.importAll}
               disabled={isImporting || !importer.hasImportableSet}
-              className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-primary-500 px-5 py-2.5 text-sm font-bold text-background-50 transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-primary-500 px-5 py-2.5 text-sm font-bold text-background-50 transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isImporting ? (
                 <>
@@ -316,7 +316,7 @@ export default function ImportPage() {
               <button
                 type="button"
                 onClick={importer.resetAll}
-                className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-background-300 bg-background-50 px-4 py-2.5 text-sm font-medium text-foreground-700 transition-colors hover:bg-background-100"
+                className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-background-300 bg-background-50 px-4 py-2.5 text-sm font-medium text-foreground-700 transition-colors hover:bg-background-100"
               >
                 <i className="ri-refresh-line w-4 h-4 flex items-center justify-center"></i>
                 リセットして最初から
