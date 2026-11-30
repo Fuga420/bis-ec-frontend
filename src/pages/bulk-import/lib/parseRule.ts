@@ -113,12 +113,20 @@ export interface ParseRulePreset {
 
 const PRESET_STORAGE_KEY = "bis.bulk_import.parse_rule_presets.v1";
 
-/** 初期プリセット: 素地2形式（ラベル / 日付 / 箱番 / 連番）。 */
+/**
+ * アプリ組み込みの初期プリセット（ラベル / 日付 / 箱番 / 連番）。
+ * ブラウザ保存に関係なく常に一覧へ表示し、削除はできない。
+ */
 export const DEFAULT_PARSE_RULE_PRESET: ParseRulePreset = {
-  name: "素地2形式",
+  name: "標準（カード名_日付_箱番_連番）",
   delimiter: "_",
   roles: ["label", "date", "box", "seq"],
 };
+
+/** アプリ組み込みの初期プリセットかどうか（同名のユーザー保存プリセットも対象）。 */
+export function isDefaultPreset(name: string): boolean {
+  return name === DEFAULT_PARSE_RULE_PRESET.name;
+}
 
 function normalizePreset(value: unknown): ParseRulePreset | null {
   if (!value || typeof value !== "object") return null;

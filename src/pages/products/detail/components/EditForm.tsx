@@ -438,7 +438,14 @@ export default function EditForm({
 
       <FormSection>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <FormField label="仕入価格 (円)">
+        <FormField
+          label="仕入価格 (円)"
+          hint={
+            category === "pokemon_card" && !purchasePrice
+              ? "未設定"
+              : undefined
+          }
+        >
           <div className="relative">
             <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-foreground-400">
               ¥
@@ -447,6 +454,7 @@ export default function EditForm({
               className={`${inputClass} pl-7`}
               type="text"
               inputMode="numeric"
+              placeholder={category === "pokemon_card" ? "-" : undefined}
               value={purchasePrice}
               onChange={(e) =>
                 setPurchasePrice(e.target.value.replace(/[^0-9]/g, ""))

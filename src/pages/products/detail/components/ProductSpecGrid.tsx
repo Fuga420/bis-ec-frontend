@@ -12,6 +12,8 @@ export interface ProductSpecItem {
   tone?: "error";
   // 値が空のときに「—」の代わりに表示する文言（例: 未設定）
   emptyText?: string;
+  // 値が空でも「未入力の項目」に送らず、常に表示する（例: 作家名の未設定）
+  alwaysShow?: boolean;
 }
 
 /**
@@ -120,11 +122,16 @@ function buildPurchaseCostItems(
   }
 
   if (items.length === 0) {
-    items.push({
-      label: UNSET_LABEL,
-      value: "未設定",
-      note: "仕入・書類で照合するか、商品情報を編集で仕入価格を入力すると表示されます",
-    });
+    if (product.category === "pokemon_card") {
+      // 現行ストレージのポケカ商品は仕入価格を持たない。空欄ではなく「-」で示す。
+      items.push({ label: UNSET_LABEL, value: "-" });
+    } else {
+      items.push({
+        label: UNSET_LABEL,
+        value: "未設定",
+        note: "仕入・書類で照合するか、商品情報を編集で仕入価格を入力すると表示されます",
+      });
+    }
   }
 
   return items;
@@ -146,6 +153,17 @@ export function buildProductSpecItems(
   // 一括取込（数量管理）の確定時に設定される。
   if (hasText(product.series_name ?? "")) {
     items.push({ label: "シリーズ名", value: product.series_name ?? "" });
+  }
+
+  // 作家名（イラストレーター）。ポケモンカードは未設定でも「未設定」と明示する。
+  const illustrator = (product.illustrator ?? "").trim();
+  if (product.category === "pokemon_card" || hasText(illustrator)) {
+    items.push({
+      label: "作家名",
+      value: illustrator,
+      emptyText: "未設定",
+      alwaysShow: product.category === "pokemon_card",
+    });
   }
 
   items.push({
@@ -285,8 +303,12 @@ export function isBlankSpecItem(item: ProductSpecItem): boolean {
  */
 export default function ProductSpecGrid({ product, cost }: ProductSpecGridProps) {
   const items = buildProductSpecItems(product, cost);
-  const filledItems = items.filter((item) => !isBlankSpecItem(item));
-  const blankItems = items.filter(isBlankSpecItem);
+  const filledItems = items.filter(
+    (item) => item.alwaysShow || !isBlankSpecItem(item)
+  );
+  const blankItems = items.filter(
+    (item) => !item.alwaysShow && isBlankSpecItem(item)
+  );
   const [showBlank, setShowBlank] = useState(false);
 
   const showCardConditionNote =

@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import {
   BULK_IMPORT_KIND_LABELS,
   BULK_IMPORT_STATUS_LABELS,
+  computeJobProgress,
   isJobRunning,
   type BulkImportJob,
   type BulkImportJobStatus,
@@ -87,13 +88,7 @@ function CountCard({ label, value, valueClass, pending = false }: CountCardProps
 export default function JobProgressPanel({ job }: { job: BulkImportJob }) {
   // バックエンドが processed_count を返す場合は「処理済み / 総数」で進捗を出す。
   // 返らない場合は、一点ものジョブ向けに従来の内訳（取込済み＋スキップ＋失敗）から算出する。
-  const byStatusTotal =
-    job.importedCount + job.skippedCount + job.failedCount;
-  const total = job.processedCountFromApi
-    ? job.targetCount || job.totalFilesCount || job.processedCount
-    : Math.max(job.targetCount, byStatusTotal);
-  const percent =
-    total > 0 ? Math.min(100, Math.round((job.processedCount / total) * 100)) : 0;
+  const { total, percent } = computeJobProgress(job);
 
   // 実行中（受付済み・処理中）は、内訳の3件数がまだ動かないため
   // 実際に進んでいる processed_count を先頭カードで示す。
@@ -184,7 +179,7 @@ export default function JobProgressPanel({ job }: { job: BulkImportJob }) {
         </div>
       </div>
 
-      <div className="ui-card rounded-lg">
+      <div id="bulk-import-item-list" className="ui-card scroll-mt-24 rounded-lg">
         <div className="flex items-center justify-between gap-2 border-b border-background-200 px-4 py-2.5">
           <p className="text-[12px] font-medium text-foreground-700">アイテム一覧</p>
           <p className="admin-numeric text-[11px] leading-none text-foreground-400">

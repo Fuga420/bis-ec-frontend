@@ -147,7 +147,7 @@ export default function SeriesNameMapPage() {
       pageTitle="シリーズ名対応表"
       breadcrumbs={[
         { label: "すべての商品", to: "/products" },
-        { label: "ポケカ一括取込", to: "/bulk-import" },
+        { label: "ポケカ一括取込（スキャンPDF）", to: "/bulk-import" },
       ]}
       mainClassName="page-fade mx-auto w-full max-w-5xl px-4 py-4 md:px-6"
     >

@@ -1,9 +1,14 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { parseMinMarkupPercent } from "@/pages/products/components/AiBatchConfirmModal";
 import { useAiBatch } from "@/pages/products/context/AiBatchProvider";
 import { useBulkArchive } from "@/pages/products/hooks/useBulkArchive";
 import { computePlan, processOneProduct } from "@/pages/products/lib/bulkPublish";
 import { getProductDisplayTitle } from "@/pages/products/lib/productTitle";
+import {
+  buildBulkArchiveSummary,
+  buildBulkPublishSummary,
+  type BulkActionSummary,
+} from "@/pages/products/lib/bulkActionSummary";
 import type {
   AdminProduct,
   BulkPublishResultItem,
@@ -45,6 +50,14 @@ export function useProductBulkActions({
   const [isArchiveConfirmOpen, setIsArchiveConfirmOpen] = useState(false);
   const [isAiConfirmOpen, setIsAiConfirmOpen] = useState(false);
   const [minMarkupPercent, setMinMarkupPercent] = useState("30");
+  // 結果モーダルを閉じた後も画面上部に残す、直近の一括操作の要約
+  const [summary, setSummary] = useState<BulkActionSummary | null>(null);
+
+  // 一括アーカイブが終わったら要約を残す（逐次実行の結果が確定したタイミングで1回だけ）。
+  useEffect(() => {
+    if (archive.isRunning || !archive.results || !archive.counts) return;
+    setSummary(buildBulkArchiveSummary(archive.counts));
+  }, [archive.isRunning, archive.results, archive.counts]);
 
   const plan = useMemo(
     () => computePlan(selectedProducts, withPaymentLink),
@@ -75,6 +88,8 @@ export function useProductBulkActions({
     const targets = selectedProducts;
     setIsBulkConfirmOpen(false);
     setIsBulkProcessing(true);
+    // 前回の結果が残っていると最新の処理結果と取り違えるため、開始時に消す
+    setSummary(null);
     setBulkProgress({ done: 0, total: targets.length });
 
     const results: BulkPublishResultItem[] = [];
@@ -89,6 +104,7 @@ export function useProductBulkActions({
 
     setIsBulkProcessing(false);
     setBulkResults(results);
+    setSummary(buildBulkPublishSummary(results));
   };
 
   const closeBulkResult = () => {
@@ -107,6 +123,7 @@ export function useProductBulkActions({
   const runBulkArchive = () => {
     if (archive.isRunning || selectedProducts.length === 0) return;
     setIsArchiveConfirmOpen(false);
+    setSummary(null);
     archive.run(selectedProducts);
   };
 
@@ -171,6 +188,8 @@ export function useProductBulkActions({
     isAiConfirmOpen,
     isAnyBulkBusy,
     isAiStartDisabled,
+    summary,
+    dismissSummary: () => setSummary(null),
     minMarkupPercent,
     setMinMarkupPercent,
     openBulkPublishConfirm,

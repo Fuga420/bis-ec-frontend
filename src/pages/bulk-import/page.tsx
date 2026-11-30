@@ -209,7 +209,7 @@ export default function BulkImportWizardPage() {
 
   return (
     <AdminShell
-      pageTitle="ポケカ一括取込"
+      pageTitle="ポケカ一括取込（スキャンPDF）"
       breadcrumbs={[
         { label: "すべての商品", to: "/products" },
         { label: "Pokémon Card", to: "/pokeka" },

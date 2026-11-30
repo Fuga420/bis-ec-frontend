@@ -73,6 +73,35 @@ export function isJobRunning(status: BulkImportJobStatus): boolean {
   return status === "queued" || status === "processing";
 }
 
+export interface BulkImportProgress {
+  /** 進捗の分母（総ファイル数 / 対象件数）。0 のときは率を出さない。 */
+  total: number;
+  /** 処理済み件数。 */
+  processed: number;
+  /** 0〜100 の整数。total が 0 のときは 0。 */
+  percent: number;
+  /** 進捗率を表示できるか（total が 1 以上）。 */
+  hasPercent: boolean;
+}
+
+/**
+ * ジョブの進捗を1か所で算出する。
+ * バックエンドが processed_count を返す場合はそれを優先し、
+ * 返らない旧ジョブは内訳（取込済み＋スキップ＋失敗）から求める。
+ */
+export function computeJobProgress(job: BulkImportJob): BulkImportProgress {
+  const byStatusTotal = job.importedCount + job.skippedCount + job.failedCount;
+  const total = job.processedCountFromApi
+    ? job.targetCount || job.totalFilesCount || job.processedCount
+    : Math.max(job.targetCount, byStatusTotal);
+  const processed = job.processedCount;
+  const hasPercent = total > 0;
+  const percent = hasPercent
+    ? Math.min(100, Math.max(0, Math.round((processed / total) * 100)))
+    : 0;
+  return { total, processed, percent, hasPercent };
+}
+
 export function normalizeImportKind(value: unknown): BulkImportKind {
   const key = typeof value === "string" ? value.trim().toLowerCase() : "";
   return key === "quantity" || key === "quantity_managed" ? "quantity" : "single";
@@ -110,6 +139,12 @@ export interface BulkImportCluster {
   setSymbol: string;
   /** シリーズ名（セットの正式名称）。Gemini の推定、またはスタッフの入力。 */
   seriesName: string;
+  /** 作家名（イラストレーター）。確認前は proposed_illustrator、確定後は illustrator。 */
+  illustrator: string;
+  /** 商品説明（取込時に生成された提案文）。確認前は proposed_description。 */
+  description: string;
+  /** レアリティ。確認前は proposed_rarity、確定後は rarity。 */
+  rarity: string;
   count: number;
   boxBreakdown: BulkImportBoxCount[];
   needsConfirmation: boolean;
@@ -572,6 +607,24 @@ function normalizeCluster(value: unknown): BulkImportCluster | null {
     seriesName: asString(
       pick(record, ["proposed_series_name", "series_name", "seriesName"])
     ).trim(),
+    // 作家名・商品説明・レアリティも series_name と同じく、
+    // 確認前は proposed_* 、確定後は素のキーで返るため両方を参照する。
+    illustrator: asString(
+      pick(record, [
+        "proposed_illustrator",
+        "illustrator",
+        "proposed_artist",
+        "artist",
+      ])
+    ).trim(),
+    description: asString(
+      pick(record, [
+        "proposed_description",
+        "description",
+        "proposed_product_description",
+      ])
+    ).trim(),
+    rarity: asString(pick(record, ["proposed_rarity", "rarity"])).trim(),
     count:
       asNumber(pick(record, ["count", "item_count", "card_count", "quantity"])) ??
       items.filter((item) => !item.excluded).length,
@@ -731,6 +784,9 @@ export function normalizeBulkImportJob(
         cardNumber: "",
         setSymbol: "",
         seriesName: "",
+        illustrator: "",
+        description: "",
+        rarity: "",
         count: clusterItems.length,
         boxBreakdown: normalizeBoxBreakdown(undefined, clusterItems),
         needsConfirmation: false,

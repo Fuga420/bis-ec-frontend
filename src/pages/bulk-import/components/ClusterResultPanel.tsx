@@ -109,6 +109,11 @@ export default function ClusterResultPanel({ job }: { job: BulkImportJob }) {
                         {cluster.seriesName}
                       </span>
                     )}
+                    {cluster.illustrator && (
+                      <span className="min-w-0 truncate text-[11.5px] text-foreground-500">
+                        作家名 {cluster.illustrator}
+                      </span>
+                    )}
                     {setLabel && (
                       <span className="admin-numeric shrink-0 text-[11.5px] text-foreground-500">
                         {setLabel}

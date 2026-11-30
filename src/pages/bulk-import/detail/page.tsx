@@ -3,6 +3,8 @@ import { Link, useParams } from "react-router-dom";
 import AdminShell from "@/components/feature/AdminShell";
 import { useBulkImportJob } from "../hooks/useBulkImportJob";
 import { BULK_IMPORT_STATUS_LABELS } from "../lib/bulkImportJob";
+import { scrollToSection } from "../lib/scrollToSection";
+import BulkImportNextActionBanner from "../components/BulkImportNextActionBanner";
 import JobProgressPanel from "../components/JobProgressPanel";
 import ClusterConfirmationPanel from "../components/ClusterConfirmationPanel";
 import ClusterResultPanel from "../components/ClusterResultPanel";
@@ -24,12 +26,25 @@ export default function BulkImportDetailPage() {
   const isFinished =
     job?.status === "completed" || job?.status === "partially_failed";
 
+  // バナーの導線：確認パネルを開いてから、その位置まで移動する。
+  // スクロールは描画後に行うため、少しだけ待ってから実行する。
+  const handleReviewClusters = () => {
+    setIsConfirmationOpen(true);
+    window.setTimeout(() => scrollToSection("bulk-import-cluster-section"), 60);
+  };
+  const handleShowCreatedProducts = () => {
+    scrollToSection("bulk-import-cluster-section");
+  };
+  const handleShowFailedItems = () => {
+    scrollToSection("bulk-import-item-list");
+  };
+
   return (
     <AdminShell
       pageTitle="取込ジョブ"
       breadcrumbs={[
         { label: "すべての商品", to: "/products" },
-        { label: "ポケカ一括取込", to: "/bulk-import" },
+        { label: "ポケカ一括取込（スキャンPDF）", to: "/bulk-import" },
         { label: "取込履歴", to: "/bulk-import/history" },
       ]}
       mainClassName="page-fade mx-auto w-full max-w-5xl px-4 py-4 md:px-6"
@@ -103,14 +118,24 @@ export default function BulkImportDetailPage() {
             </p>
           )}
 
+          <BulkImportNextActionBanner
+            job={job}
+            onReviewClusters={handleReviewClusters}
+            onShowCreatedProducts={handleShowCreatedProducts}
+            onShowFailedItems={handleShowFailedItems}
+          />
+
           <JobProgressPanel job={job} />
 
           {job.importKind === "quantity" && (
-            <div className="flex flex-col gap-3">
+            <div
+              id="bulk-import-cluster-section"
+              className="flex scroll-mt-24 flex-col gap-3"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <h2 className="text-[13px] font-semibold text-foreground-950">
-                    {canConfirm ? "クラスタ確認" : "クラスタ結果"}
+                    {canConfirm ? "仕分け結果の確認" : "仕分け結果"}
                   </h2>
                   {job.status === "awaiting_confirmation" && (
                     <span className="st-badge tone-warning">確認待ち</span>
@@ -125,7 +150,7 @@ export default function BulkImportDetailPage() {
                     onClick={() => setIsConfirmationOpen((prev) => !prev)}
                     className="bis-btn bis-btn-secondary bis-btn-sm"
                   >
-                    {isConfirmationOpen ? "閉じる" : "クラスタ確認を開く"}
+                    {isConfirmationOpen ? "閉じる" : "確認パネルを開く"}
                   </button>
                 )}
               </div>
@@ -140,8 +165,18 @@ export default function BulkImportDetailPage() {
                     }}
                   />
                 ) : (
-                  <div className="ui-card rounded-lg px-4 py-10 text-center text-[12px] text-foreground-500">
-                    「クラスタ確認を開く」から、登録する商品の内容を確認できます。
+                  <div className="ui-card flex flex-col items-center gap-2.5 rounded-lg px-4 py-10 text-center">
+                    <p className="text-[12px] text-foreground-600">
+                      登録するグループの内容（名前・価格・シリーズ名など）を確認できます。
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleReviewClusters}
+                      className="bis-btn bis-btn-primary bis-btn-sm"
+                    >
+                      <i className="ri-list-check-2"></i>
+                      仕分け結果を確認する
+                    </button>
                   </div>
                 )
               ) : hasClusters ? (

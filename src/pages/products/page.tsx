@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { GOOGLE_SHEETS_WEBHOOK_URL } from "@/config/googleSheets";
-import { syncProductToReadDb } from "@/config/productsApi";
+import { postProductActionViaApi } from "@/config/productsApi";
 import ProductRow from "./components/ProductRow";
 import ProductSelectionBar from "./components/ProductSelectionBar";
 import {
@@ -31,6 +30,13 @@ import PokecaLightProgressBar from "./components/PokecaLightProgressBar";
 import PokecaLightResultModal from "./components/PokecaLightResultModal";
 import BulkArchiveConfirmModal from "./components/BulkArchiveConfirmModal";
 import BulkArchiveResultModal from "./components/BulkArchiveResultModal";
+import BulkPublishResultModal from "./components/BulkPublishResultModal";
+import BulkActionResultSummaryBar from "./components/BulkActionResultSummaryBar";
+import {
+  buildBulkArchiveSummary,
+  buildBulkPublishSummary,
+  type BulkActionSummary,
+} from "./lib/bulkActionSummary";
 import AdminShell from "@/components/feature/AdminShell";
 import { useAiBatch } from "./context/AiBatchProvider";
 import {
@@ -62,25 +68,21 @@ import {
 import type {
   AdminProduct,
   BulkPublishResultItem,
-  BulkPublishStatus,
   PublishStatusUpdateResponse,
   SquarePaymentLinkResponse,
   SquareProductionProductResponse,
 } from "./types";
 
-// 既存GAS action をそのまま再利用（新しいactionは追加しない）
+// 既存 action 名をそのまま再利用（新しいactionは追加しない）。
+// 送信先は Google Sheets（GAS）ではなく Cloud Run 商品API（正本Supabase）のルート。
 async function callUpdatePublishStatus(
   productId: string
 ): Promise<{ ok: boolean; message?: string }> {
   try {
-    const response = await fetch(GOOGLE_SHEETS_WEBHOOK_URL, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({
-        action: "update_publish_status",
-        product_id: productId,
-        publish_status: "published",
-      }),
+    const response = await postProductActionViaApi({
+      action: "update_publish_status",
+      product_id: productId,
+      publish_status: "published",
     });
     let data: PublishStatusUpdateResponse | null = null;
     try {
@@ -106,13 +108,9 @@ async function callUpdatePublishStatus(
 
 async function callCreateSquarePaymentLink(productId: string): Promise<boolean> {
   try {
-    const response = await fetch(GOOGLE_SHEETS_WEBHOOK_URL, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({
-        action: "create_square_payment_link",
-        product_id: productId,
-      }),
+    const response = await postProductActionViaApi({
+      action: "create_square_payment_link",
+      product_id: productId,
     });
     const data = response.ok
       ? ((await response.json()) as SquarePaymentLinkResponse)
@@ -131,13 +129,9 @@ async function callCreateSquareProductionProduct(
   productId: string
 ): Promise<{ ok: boolean; variationId?: string; message?: string }> {
   try {
-    const response = await fetch(GOOGLE_SHEETS_WEBHOOK_URL, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({
-        action: "create_square_production_product",
-        product_id: productId,
-      }),
+    const response = await postProductActionViaApi({
+      action: "create_square_production_product",
+      product_id: productId,
     });
     let data: SquareProductionProductResponse | null = null;
     try {
@@ -249,7 +243,6 @@ async function processOneProduct(
     }
     // Variation IDが取得できたことを確認する（取れなければ後続へ進めない）
     if (!createResult.variationId) {
-      await syncProductToReadDb(product.product_id);
       return {
         ...base,
         status: "failed",
@@ -264,9 +257,6 @@ async function processOneProduct(
   if (needsPublish) {
     const publishResult = await callUpdatePublishStatus(product.product_id);
     if (!publishResult.ok) {
-      if (needsSquareLink) {
-        await syncProductToReadDb(product.product_id);
-      }
       // Square商品は作成済みだが公開に失敗したため、決済リンクへは進まない
       return {
         ...base,
@@ -287,7 +277,6 @@ async function processOneProduct(
       };
     }
     const linkOk = await callCreateSquarePaymentLink(product.product_id);
-    await syncProductToReadDb(product.product_id);
     if (linkOk) {
       return { ...base, status: "success" };
     }
@@ -300,7 +289,6 @@ async function processOneProduct(
   }
 
   // 決済リンク不要：Square作成・公開までが成功
-  await syncProductToReadDb(product.product_id);
   return { ...base, status: "success" };
 }
 
@@ -352,30 +340,6 @@ function computePlan(
   });
   return plan;
 }
-
-const STATUS_LABELS: Record<BulkPublishStatus, string> = {
-  success: "成功",
-  partial_success: "一部成功",
-  already_completed: "処理不要（完了済み）",
-  skipped: "スキップ",
-  failed: "失敗",
-};
-
-const STATUS_STYLES: Record<BulkPublishStatus, string> = {
-  success: "tone-success",
-  partial_success: "tone-warning",
-  already_completed: "tone-neutral",
-  skipped: "tone-neutral",
-  failed: "tone-warning",
-};
-
-const RESULT_STATUS_ORDER: BulkPublishStatus[] = [
-  "success",
-  "partial_success",
-  "already_completed",
-  "skipped",
-  "failed",
-];
 
 // 「選択中のみ表示」で選択済み商品をクライアント側でページ分割するときの件数。
 // 一覧APIの page_size と同じ値に揃え、表示の密度感を変えない。
@@ -463,6 +427,10 @@ export default function ProductsPage() {
   const [bulkProgress, setBulkProgress] = useState({ done: 0, total: 0 });
   const [isBulkConfirmOpen, setIsBulkConfirmOpen] = useState(false);
   const [bulkResults, setBulkResults] = useState<BulkPublishResultItem[] | null>(
+    null
+  );
+  // 結果モーダルを閉じた後も画面上部に残す、直近の一括操作の要約
+  const [bulkSummary, setBulkSummary] = useState<BulkActionSummary | null>(
     null
   );
   const selectAllRef = useRef<HTMLInputElement>(null);
@@ -572,6 +540,12 @@ export default function ProductsPage() {
   // 一括アーカイブ（既存の単品APIを1件ずつ実行）
   const archive = useBulkArchive();
   const [isArchiveConfirmOpen, setIsArchiveConfirmOpen] = useState(false);
+
+  // 一括アーカイブが終わったら、モーダルを閉じても画面上部に結果の要約を残す。
+  useEffect(() => {
+    if (archive.isRunning || !archive.results || !archive.counts) return;
+    setBulkSummary(buildBulkArchiveSummary(archive.counts));
+  }, [archive.isRunning, archive.results, archive.counts]);
 
   // 一覧のインライン編集（下書きの「表示タイトル」「販売予定価格」のみ）。
   // 保存（成功・失敗）後は一覧を再取得して実際の保存値を表示する。
@@ -908,6 +882,8 @@ export default function ProductsPage() {
     const targets = selectedProducts;
     setIsBulkConfirmOpen(false);
     setIsBulkProcessing(true);
+    // 前回の結果が残っていると最新の処理結果と取り違えるため、開始時に消す
+    setBulkSummary(null);
     setBulkProgress({ done: 0, total: targets.length });
 
     const results: BulkPublishResultItem[] = [];
@@ -920,6 +896,7 @@ export default function ProductsPage() {
 
     setIsBulkProcessing(false);
     setBulkResults(results);
+    setBulkSummary(buildBulkPublishSummary(results));
   };
 
   const closeResultModal = () => {
@@ -932,6 +909,7 @@ export default function ProductsPage() {
   const runBulkArchive = () => {
     if (archive.isRunning || selectedProducts.length === 0) return;
     setIsArchiveConfirmOpen(false);
+    setBulkSummary(null);
     archive.run(selectedProducts);
   };
 
@@ -941,21 +919,6 @@ export default function ProductsPage() {
     // アーカイブ済みは通常一覧から消えるため再取得する
     setReloadKey((k) => k + 1);
   };
-
-  const resultCounts = useMemo(() => {
-    if (!bulkResults) return null;
-    const counts: Record<BulkPublishStatus, number> = {
-      success: 0,
-      partial_success: 0,
-      already_completed: 0,
-      skipped: 0,
-      failed: 0,
-    };
-    bulkResults.forEach((item) => {
-      counts[item.status] += 1;
-    });
-    return counts;
-  }, [bulkResults]);
 
   // 結果モーダル・確認ダイアログの表示名は「一覧に表示している商品名」に合わせる。
   // スニーカーで product_name が空でも translated_title を表示している場合は、
@@ -1049,6 +1012,12 @@ export default function ProductsPage() {
       }}
       mainClassName="page-fade w-full px-4 py-4 md:px-6 md:py-5 lg:px-8"
     >
+        {/* 一括操作の結果要約（モーダルを閉じた後も画面上部に残す） */}
+        <BulkActionResultSummaryBar
+          summary={bulkSummary}
+          onDismiss={() => setBulkSummary(null)}
+        />
+
         {/* ライト版の進捗（サーバー上の進行中ジョブを表示。別デバイスでも同じ表示になる） */}
         {!pokecaLight.isHidden && pokecaLight.worker && (
           <PokecaLightProgressBar
@@ -1292,7 +1261,7 @@ export default function ProductsPage() {
                         : "テスト商品はまだ登録されていません"}
                     </p>
                     <p className="mt-1 text-xs text-foreground-500">
-                      テストモードで「新しい商品を登録」または「画像だけ取込」を実行すると、ここに表示されます。実商品は「設定」の「通常モード」で表示されます。
+                      テストモードで「商品登録（1点ずつ）」または「写真から一括取込」を実行すると、ここに表示されます。実商品は「設定」の「通常モード」で表示されます。
                     </p>
                   </div>
                 ) : (
@@ -1590,75 +1559,11 @@ export default function ProductsPage() {
         </div>
       )}
 
-      {/* 一括公開 結果モーダル */}
-      {bulkResults && resultCounts && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-lg border border-background-200 bg-white p-5">
-            <div className="flex items-center gap-2">
-              <i className="ri-file-list-3-line w-5 h-5 flex items-center justify-center text-primary-600"></i>
-              <h3 className="text-[16px] font-semibold leading-[1.4] text-foreground-950">
-                一括公開の結果
-              </h3>
-            </div>
-
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
-              {RESULT_STATUS_ORDER.map((status) => (
-                <div
-                  key={status}
-                  className="rounded-md bg-background-100 px-3 py-2 text-center"
-                >
-                  <p className="text-[12px] text-foreground-500">
-                    {STATUS_LABELS[status]}
-                  </p>
-                  <p className="admin-numeric text-[15px] font-semibold text-foreground-950">
-                    {resultCounts[status]} 件
-                  </p>
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-4 min-h-0 flex-1 overflow-y-auto rounded-md border border-background-200">
-              {bulkResults.map((item) => (
-                <div
-                  key={item.product_id}
-                  className="flex items-start gap-3 border-b border-background-200 px-3 py-2.5 last:border-b-0"
-                >
-                  <span
-                    className={`mt-0.5 inline-flex h-[22px] shrink-0 items-center whitespace-nowrap rounded-md px-2 text-[12px] font-medium leading-none ${
-                      STATUS_STYLES[item.status]
-                    }`}
-                  >
-                    {STATUS_LABELS[item.status]}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-foreground-950">
-                      {item.product_name}
-                    </p>
-                    <p className="admin-numeric truncate text-[12px] text-foreground-500">
-                      {item.product_id}
-                    </p>
-                    {item.reason && (
-                      <p className="mt-0.5 text-xs text-foreground-600">
-                        {item.reason}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-5 flex justify-end">
-              <button
-                type="button"
-                onClick={closeResultModal}
-                className="bis-btn bis-btn-primary"
-              >
-                閉じる
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* 一括公開 結果モーダル（画面中央固定・一括アーカイブと同じ枠） */}
+      <BulkPublishResultModal
+        results={bulkResults}
+        onClose={closeResultModal}
+      />
 
       {/* ライト版AI生成の結果（商品別の成功・失敗・価格有無） */}
       <PokecaLightResultModal

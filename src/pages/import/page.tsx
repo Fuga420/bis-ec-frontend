@@ -74,7 +74,7 @@ export default function ImportPage() {
 
   return (
     <AdminShell
-      pageTitle={isPokeca ? "ポケカ一括取込" : "画像だけ取込"}
+      pageTitle={isPokeca ? "ポケカ取込（画像・箱番/枝番）" : "写真から一括取込"}
       breadcrumbs={[{ label: returnTarget.label, to: returnTarget.to }]}
       mainClassName="page-fade mx-auto w-full max-w-5xl px-4 py-4 md:px-6"
     >

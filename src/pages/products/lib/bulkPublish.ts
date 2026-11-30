@@ -1,5 +1,4 @@
-import { GOOGLE_SHEETS_WEBHOOK_URL } from "@/config/googleSheets";
-import { syncProductToReadDb } from "@/config/productsApi";
+import { postProductActionViaApi } from "@/config/productsApi";
 import type {
   AdminProduct,
   BulkPublishResultItem,
@@ -13,22 +12,19 @@ import type {
  * 一括公開（Square商品作成 → 公開 → 決済リンク生成）の共通処理。
  *
  * 商品一覧（/products）とカテゴリ別一覧（/sneakers など）で同じ処理を共有するために
- * 画面から切り出したもので、呼び出す既存GAS action・判定条件・処理順は変更していない。
+ * 画面から切り出したもの。送信先は Google Sheets（GAS）ではなく Cloud Run 商品API のルートで、
+ * 応答形式（success / square_variation_id / message / error_code）は GAS 版と同一のまま扱う。
  */
 
-// 既存GAS action をそのまま再利用（新しいactionは追加しない）
+// 既存 action 名をそのまま再利用（新しいactionは追加しない）
 export async function callUpdatePublishStatus(
   productId: string
 ): Promise<{ ok: boolean; message?: string }> {
   try {
-    const response = await fetch(GOOGLE_SHEETS_WEBHOOK_URL, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({
-        action: "update_publish_status",
-        product_id: productId,
-        publish_status: "published",
-      }),
+    const response = await postProductActionViaApi({
+      action: "update_publish_status",
+      product_id: productId,
+      publish_status: "published",
     });
     let data: PublishStatusUpdateResponse | null = null;
     try {
@@ -56,13 +52,9 @@ export async function callCreateSquarePaymentLink(
   productId: string
 ): Promise<boolean> {
   try {
-    const response = await fetch(GOOGLE_SHEETS_WEBHOOK_URL, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({
-        action: "create_square_payment_link",
-        product_id: productId,
-      }),
+    const response = await postProductActionViaApi({
+      action: "create_square_payment_link",
+      product_id: productId,
     });
     const data = response.ok
       ? ((await response.json()) as SquarePaymentLinkResponse)
@@ -81,13 +73,9 @@ export async function callCreateSquareProductionProduct(
   productId: string
 ): Promise<{ ok: boolean; variationId?: string; message?: string }> {
   try {
-    const response = await fetch(GOOGLE_SHEETS_WEBHOOK_URL, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({
-        action: "create_square_production_product",
-        product_id: productId,
-      }),
+    const response = await postProductActionViaApi({
+      action: "create_square_production_product",
+      product_id: productId,
     });
     let data: SquareProductionProductResponse | null = null;
     try {
@@ -199,7 +187,6 @@ export async function processOneProduct(
     }
     // Variation IDが取得できたことを確認する（取れなければ後続へ進めない）
     if (!createResult.variationId) {
-      await syncProductToReadDb(product.product_id);
       return {
         ...base,
         status: "failed",
@@ -214,9 +201,6 @@ export async function processOneProduct(
   if (needsPublish) {
     const publishResult = await callUpdatePublishStatus(product.product_id);
     if (!publishResult.ok) {
-      if (needsSquareLink) {
-        await syncProductToReadDb(product.product_id);
-      }
       // Square商品は作成済みだが公開に失敗したため、決済リンクへは進まない
       return {
         ...base,
@@ -237,7 +221,6 @@ export async function processOneProduct(
       };
     }
     const linkOk = await callCreateSquarePaymentLink(product.product_id);
-    await syncProductToReadDb(product.product_id);
     if (linkOk) {
       return { ...base, status: "success" };
     }
@@ -250,7 +233,6 @@ export async function processOneProduct(
   }
 
   // 決済リンク不要：Square作成・公開までが成功
-  await syncProductToReadDb(product.product_id);
   return { ...base, status: "success" };
 }
 

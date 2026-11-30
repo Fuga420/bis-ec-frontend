@@ -2,8 +2,8 @@ import { Link } from "react-router-dom";
 
 // 既存画面への導線のみ。新しい画面・機能は作らない。
 const QUICK_LINKS = [
-  { label: "商品登録", to: "/register" },
-  { label: "画像だけ取込", to: "/import" },
+  { label: "商品登録（1点ずつ）", to: "/register" },
+  { label: "写真から一括取込", to: "/import" },
   { label: "仕入・書類", to: "/documents" },
   { label: "Pokémon Card", to: "/pokeka" },
 ];

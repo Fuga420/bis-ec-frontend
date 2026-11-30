@@ -14,7 +14,7 @@ import {
   type AdminNavSubItem,
 } from "./adminNav";
 import { useSidebarCounts, type SidebarCounts } from "./useSidebarCounts";
-import { useRunningBulkImports } from "./useRunningBulkImports";
+import { useBulkImportWorkStatus } from "./useRunningBulkImports";
 import SidebarBulkImportStatusRow from "./SidebarBulkImportStatusRow";
 
 /** 折りたたみ時の幅（64px）／展開時の幅（248px） */
@@ -293,8 +293,8 @@ function SidebarStatusCards({
 }) {
   const { isTestMode } = useOperatingMode();
   const aiBatch = useAiBatch();
-  // 実行中の一括取込ジョブ（無いときは null か空配列）。
-  const runningBulkImports = useRunningBulkImports();
+  // 一括取込の作業状況（ホームと同じデータ・同じ更新間隔）。
+  const bulkImport = useBulkImportWorkStatus();
 
   const activeRun = aiBatch.runs.find((run) => run.is_active) ?? null;
   const currentStatus =
@@ -342,11 +342,15 @@ function SidebarStatusCards({
                 : "実行中の処理なし"}
             </span>
           </div>
-          {runningBulkImports && runningBulkImports.length > 0 && (
-            <SidebarBulkImportStatusRow
-              jobs={runningBulkImports}
-              onNavigate={onNavigate}
-            />
+          {(bulkImport.awaiting.length > 0 ||
+            bulkImport.running.length > 0) && (
+            <div className="flex flex-col gap-1">
+              <SidebarBulkImportStatusRow
+                awaiting={bulkImport.awaiting}
+                jobs={bulkImport.running}
+                onNavigate={onNavigate}
+              />
+            </div>
           )}
         </div>
       </div>

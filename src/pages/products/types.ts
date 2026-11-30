@@ -55,6 +55,9 @@ export interface AdminProductDetail {
   // 商品のシリーズ名（セットの正式名称）。一括取込（数量管理）の確定時に
   // Gemini の推定、またはスタッフの入力で設定される。未設定は空文字。
   series_name?: string;
+  // 商品の作家名（イラストレーターなど）。一括取込（数量管理）の確定時に設定される。
+  // 未設定は空文字。一覧 API・詳細 API の両方が返す。
+  illustrator?: string;
   // GAS v108: 仕入台帳（オークション等）の商品番号。任意の文字列で、
   // 先頭ゼロ・ハイフンを保持する。未設定は ""。商品ID・メーカー品番・型番とは別項目。
   // 古い応答では項目自体が存在しないことがある（その場合は編集で送らない）。
@@ -283,6 +286,8 @@ export interface AdminProduct {
   product_name: string;
   // 商品のシリーズ名（セットの正式名称）。未設定は空文字。
   series_name?: string;
+  // 商品の作家名（イラストレーターなど）。未設定は空文字。
+  illustrator?: string;
   // 一覧API（GAS GET ?mode=admin）が返す保存済みの英語タイトル。
   // 未作成の場合は空文字。スニーカーの先頭タイトル表示・名前順ソートと、
   // 一覧インライン編集（下書きのみ／update_product の translated_title）で使う。

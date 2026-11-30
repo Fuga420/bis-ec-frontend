@@ -66,7 +66,7 @@ export default function BulkImportHistoryPage() {
       pageTitle="取込履歴"
       breadcrumbs={[
         { label: "すべての商品", to: "/products" },
-        { label: "ポケカ一括取込", to: "/bulk-import" },
+        { label: "ポケカ一括取込（スキャンPDF）", to: "/bulk-import" },
       ]}
       mainClassName="page-fade mx-auto w-full max-w-5xl px-4 py-4 md:px-6"
     >
@@ -101,9 +101,9 @@ export default function BulkImportHistoryPage() {
         <div className="hidden items-center gap-3 border-b border-background-200 px-4 py-2 text-[11px] text-foreground-500 lg:flex">
           <span className="w-[150px] shrink-0">日時</span>
           <span className="w-[92px] shrink-0">種別</span>
-          <span className="w-[92px] shrink-0">状態</span>
+          <span className="w-[136px] shrink-0">状態</span>
           <span className="min-w-0 flex-1">件数</span>
-          <span className="w-[64px] shrink-0 text-right">操作</span>
+          <span className="w-[76px] shrink-0 text-right">操作</span>
         </div>
 
         {loadState === "loading" && jobs.length === 0 && (
@@ -169,9 +169,17 @@ export default function BulkImportHistoryPage() {
                   <span className="w-[92px] shrink-0 whitespace-nowrap text-[11.5px] text-foreground-600">
                     {BULK_IMPORT_KIND_LABELS[job.importKind]}
                   </span>
-                  <span className="w-[92px] shrink-0">
-                    <span className={`st-badge ${STATUS_TONES[job.status]}`}>
-                      {BULK_IMPORT_STATUS_LABELS[job.status]}
+                  <span className="w-[136px] shrink-0">
+                    <span className="flex flex-wrap items-center gap-1">
+                      {job.status === "awaiting_confirmation" && (
+                        <span className="st-badge bg-amber-100 text-amber-900 ring-1 ring-inset ring-amber-400">
+                          <i className="ri-alert-line text-[12px]"></i>
+                          要確認
+                        </span>
+                      )}
+                      <span className={`st-badge ${STATUS_TONES[job.status]}`}>
+                        {BULK_IMPORT_STATUS_LABELS[job.status]}
+                      </span>
                     </span>
                   </span>
                   <span className="admin-numeric min-w-0 flex-1 truncate text-[11.5px] text-foreground-700">
@@ -188,8 +196,14 @@ export default function BulkImportHistoryPage() {
                       </span>
                     )}
                   </span>
-                  <span className="flex w-[64px] shrink-0 items-center justify-end gap-1 text-[11.5px] text-foreground-500">
-                    詳細
+                  <span
+                    className={`flex w-[76px] shrink-0 items-center justify-end gap-1 text-[11.5px] ${
+                      job.status === "awaiting_confirmation"
+                        ? "font-semibold text-amber-800"
+                        : "text-foreground-500"
+                    }`}
+                  >
+                    {job.status === "awaiting_confirmation" ? "確認する" : "詳細"}
                     <i className="ri-arrow-right-s-line text-[13px]"></i>
                   </span>
                 </Link>

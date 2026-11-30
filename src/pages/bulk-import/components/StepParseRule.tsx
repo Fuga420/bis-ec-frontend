@@ -1,7 +1,9 @@
 import { useState } from "react";
 import {
+  DEFAULT_PARSE_RULE_PRESET,
   PARSE_ROLE_LABELS,
   PARSE_ROLE_OPTIONS,
+  isDefaultPreset,
   type BulkImportParseRole,
   type ParsePreviewRow,
   type ParseRulePreset,
@@ -50,7 +52,11 @@ export default function StepParseRule({
   // 無視以外の役割が1つ以上あるか（すべて無視だと項目を判定できない）
   const hasEffectiveRole = roles.some((role) => role !== "ignore");
   // 選択中のプリセット（削除・適用の対象を1つに絞る）
-  const [selectedPreset, setSelectedPreset] = useState("");
+  // 初期状態ではアプリ組み込みの初期プリセットを選択しておく
+  const [selectedPreset, setSelectedPreset] = useState(
+    DEFAULT_PARSE_RULE_PRESET.name
+  );
+  const isDefaultSelected = isDefaultPreset(selectedPreset);
 
   return (
     <div className="flex flex-col gap-3">
@@ -66,12 +72,14 @@ export default function StepParseRule({
                   setSelectedPreset(event.target.value);
                   if (event.target.value) onApplyPreset(event.target.value);
                 }}
-                className="bis-field w-[188px]"
+                className="bis-field w-full sm:w-[264px]"
               >
                 <option value="">プリセットを選択</option>
                 {presets.map((preset) => (
                   <option key={preset.name} value={preset.name}>
-                    {preset.name}
+                    {isDefaultPreset(preset.name)
+                      ? `${preset.name}（初期プリセット）`
+                      : preset.name}
                   </option>
                 ))}
               </select>
@@ -99,12 +107,28 @@ export default function StepParseRule({
                     onDeletePreset(selectedPreset);
                     setSelectedPreset("");
                   }}
-                  className="bis-btn bis-btn-ghost bis-btn-sm"
+                  disabled={isDefaultSelected}
+                  title={
+                    isDefaultSelected
+                      ? "初期プリセットは削除できません"
+                      : undefined
+                  }
+                  className={`bis-btn bis-btn-ghost bis-btn-sm ${
+                    isDefaultSelected
+                      ? "cursor-not-allowed opacity-50"
+                      : "cursor-pointer"
+                  }`}
                 >
                   削除
                 </button>
               )}
             </div>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-foreground-500">
+              {"「"}
+              {DEFAULT_PARSE_RULE_PRESET.name}
+              {"」はアプリに組み込まれた初期プリセットです（削除できません）。"}
+              {"編集して別名で保存すると、自分用のプリセットとして追加されます。"}
+            </p>
           </div>
         </div>
       </div>

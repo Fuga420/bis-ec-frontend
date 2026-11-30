@@ -6,6 +6,7 @@ import BulkArchiveConfirmModal from "@/pages/products/components/BulkArchiveConf
 import BulkArchiveResultModal from "@/pages/products/components/BulkArchiveResultModal";
 import BulkPublishConfirmDialog from "@/pages/products/components/BulkPublishConfirmDialog";
 import BulkPublishResultModal from "@/pages/products/components/BulkPublishResultModal";
+import BulkActionResultSummaryBar from "@/pages/products/components/BulkActionResultSummaryBar";
 import type { ProductBulkActions } from "@/pages/products/hooks/useProductBulkActions";
 
 interface ProductBulkDialogsProps {
@@ -38,6 +39,12 @@ export default function ProductBulkDialogs({
 
   return (
     <>
+      {/* 結果モーダルを閉じた後も、画面上部に直近の一括操作の結果を残す */}
+      <BulkActionResultSummaryBar
+        summary={bulk.summary}
+        onDismiss={bulk.dismissSummary}
+      />
+
       <BulkPublishConfirmDialog
         open={bulk.isBulkConfirmOpen}
         count={count}

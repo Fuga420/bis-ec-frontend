@@ -26,20 +26,22 @@ export interface AddProductOption {
 export const BASE_ADD_PRODUCT_OPTIONS: AddProductOption[] = [
   {
     key: "register",
-    label: "商品登録",
+    label: "商品登録（1点ずつ）",
     description: "画像と商品情報から1点ずつ登録します",
     to: buildRegisterPath(),
   },
   {
     key: "import",
-    label: "画像だけ取込",
-    description: "画像セットから下書きをまとめて取り込みます",
+    label: "写真から一括取込",
+    description:
+      "写真のセットから下書きをまとめて作ります。商品情報はあとからAI生成・手入力します",
     to: "/import",
   },
   {
     key: "bulk-import-drive",
-    label: "ポケカ一括取込（Driveフォルダ）",
-    description: "DriveフォルダのスキャンPDFからまとめて取り込みます",
+    label: "ポケカ一括取込（スキャンPDF）",
+    description:
+      "DriveフォルダのスキャンPDFから、カードの種類ごとにまとめて取り込みます",
     to: "/bulk-import",
   },
 ];
@@ -61,9 +63,10 @@ const CATEGORY_ADD_OPTIONS: CategoryAddProductConfig[] = [
       {
         key: "pokeca-raw-storage",
         // 既存のポケカ専用取込（箱番・枝番の素地取込）のまま。
-        // 名称だけメニューの表記に揃え、区別は補助文で残す。
-        label: "ポケカ一括取込",
-        description: "箱番・枝番の素地を画像から取り込みます",
+        // スキャンPDF取込（/bulk-import）とは別の機能なので、
+        // 何をする画面かが名前だけで分かる表記にする。
+        label: "ポケカ取込（画像・箱番/枝番）",
+        description: "箱番・枝番と写真から、カードを1点ずつまとめて取り込みます",
         // 従来ヘッダーに独立していた取込ボタンと同じ遷移先・パラメータ
         to: "/import?mode=pokeca_raw_storage",
       },

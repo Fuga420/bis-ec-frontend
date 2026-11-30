@@ -940,7 +940,7 @@ export default function RegisterPage() {
                 to="/import"
                 className="font-medium text-primary-600 hover:underline"
               >
-                画像だけ取込
+                写真から一括取込
               </Link>
               へ。
             </p>

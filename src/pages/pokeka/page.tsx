@@ -503,7 +503,7 @@ export default function PokekaPage() {
               to="/bulk-import"
               className="bis-btn bis-btn-sm bis-btn-secondary"
             >
-              Drive取込
+              ポケカ一括取込（スキャンPDF）
             </Link>
             {isOldScope && (
               <button

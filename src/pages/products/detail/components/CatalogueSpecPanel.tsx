@@ -48,8 +48,12 @@ export default function CatalogueSpecPanel({
   title = "商品情報",
 }: CatalogueSpecPanelProps) {
   const items = buildProductSpecItems(product, cost);
-  const filledItems = items.filter((item) => !isBlankSpecItem(item));
-  const blankItems = items.filter(isBlankSpecItem);
+  const filledItems = items.filter(
+    (item) => item.alwaysShow || !isBlankSpecItem(item)
+  );
+  const blankItems = items.filter(
+    (item) => !item.alwaysShow && isBlankSpecItem(item)
+  );
   const [showBlank, setShowBlank] = useState(false);
 
   const showCardConditionNote =
@@ -80,7 +84,7 @@ export default function CatalogueSpecPanel({
                           : "font-medium text-foreground-900"
                     } ${isMono ? "admin-numeric" : ""}`}
                   >
-                    {item.value}
+                    {item.value || item.emptyText || "—"}
                   </span>
                   {item.note && (
                     <span

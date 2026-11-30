@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { useAiBatch } from "@/pages/products/context/AiBatchProvider";
 import { AI_BATCH_STATUS_LABELS } from "@/pages/products/lib/aiBatch";
+import HomeBulkImportStatusRow from "@/pages/home/components/HomeBulkImportStatusRow";
 import type {
   HomeDataState,
   HomeDocumentSummary,
@@ -128,7 +129,7 @@ export default function HomeWorkStatus({
       )}
 
       {/* AI生成（実行中の処理がない場合は1行に収める） */}
-      <div className="flex flex-col gap-1.5 py-2.5 pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:py-2 sm:pb-0">
+      <div className="flex flex-col gap-1.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:py-2">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <p className="text-[13px] font-semibold text-foreground-900">AI生成</p>
           <p className="break-words text-[12px] text-foreground-500">{aiSummary}</p>
@@ -151,6 +152,9 @@ export default function HomeWorkStatus({
           </button>
         </div>
       </div>
+
+      {/* 一括取込（確認待ち → 実行中 → 直近の結果の優先順位で表示） */}
+      <HomeBulkImportStatusRow />
     </div>
   );
 }
