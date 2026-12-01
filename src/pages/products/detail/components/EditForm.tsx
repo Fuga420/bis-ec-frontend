@@ -159,6 +159,11 @@ export default function EditForm({
   const [pokemonCard, setPokemonCard] = useState<PokemonCardValues>(
     initialPokemonCard(product)
   );
+  // Curry Kicks のギャラリー（展示ページ）へ掲載するか。ポケモンカードのみ表示し、
+  // 初期値は未チェック（掲載しない）。保存時に商品更新と同じ payload で送る。
+  const [galleryFeatured, setGalleryFeatured] = useState(
+    product.gallery_featured === true
+  );
   // 真贋鑑定のみ（authenticated）の必須入力チェック用。graded / ungraded の検証は従来どおり行わない。
   const [pokemonErrors, setPokemonErrors] = useState<{
     grader?: string;
@@ -269,6 +274,9 @@ export default function EditForm({
           : "",
         card_condition: isCertified ? "" : pokemonCard.card_condition,
       };
+      // ギャラリー掲載はポケモンカードだけの項目。
+      // 他カテゴリでは送らず、既存値をそのまま維持する。
+      payload.gallery_featured = galleryFeatured;
     }
 
     return payload;
@@ -430,6 +438,30 @@ export default function EditForm({
                 });
               }}
             />
+
+            {/* ギャラリー（展示ページ）への掲載は、展示する商品だけを選ぶ。
+                鑑定情報のすぐ下に置き、カード1枚ごとに判断できるようにする。 */}
+            <label
+              htmlFor="gallery-featured"
+              className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-lg border border-background-200 bg-background-50 px-3 py-2.5 transition-colors hover:bg-background-100"
+            >
+              <input
+                id="gallery-featured"
+                type="checkbox"
+                checked={galleryFeatured}
+                disabled={saving}
+                onChange={(e) => setGalleryFeatured(e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-primary-500 disabled:cursor-not-allowed disabled:opacity-50"
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium text-foreground-900">
+                  ギャラリーに展示する
+                </span>
+                <span className="mt-0.5 block text-[12px] leading-relaxed text-foreground-500">
+                  Curry Kicks のギャラリー（展示ページ）に、この商品を問い合わせ対象として表示します。価格は表示されません。
+                </span>
+              </span>
+            </label>
           </FormSection>
         </>
       )}

@@ -92,22 +92,6 @@ export function pickPokecaScopeProducts(
   );
 }
 
-/**
- * グレードの有無を既存の一覧データから判定できなかった商品の件数。
- *
- * 一覧APIは鑑定状態・鑑定機関・グレード値を返さないため、
- * 「旧裏ストレージ（生カード保管）に該当しないポケカ商品」は
- * グレードあり／なしのどちらとも確定できない。その件数だけを返す。
- * 推測でどちらかへ振り分けることはしない。
- */
-export function countUndeterminedGradeProducts(
-  products: AdminProduct[]
-): number {
-  return pickPokecaScopeProducts(products).filter(
-    (product) => !isPokecaRawStorageProduct(product)
-  ).length;
-}
-
 /** 商品IDをキーにした、ライト版AIの商品別情報マップ。 */
 export type PokecaLightInfoMap = Map<string, PokecaLightProductInfo>;
 

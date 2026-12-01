@@ -42,14 +42,11 @@ export function usePokekaRawStorageList({
 }: UsePokekaRawStorageListParams) {
   const [loadState, setLoadState] = useState<PokekaListLoadState>("loading");
   const [items, setItems] = useState<AdminProduct[]>([]);
-  // 取得した全商品（グレード未判定件数の集計用）。表示には使わない。
-  const [allItems, setAllItems] = useState<AdminProduct[]>([]);
   const [errorMessage, setErrorMessage] = useState("");
 
   const cacheRef = useRef<{
     key: string;
     items: AdminProduct[];
-    allItems: AdminProduct[];
   } | null>(null);
   const seqRef = useRef(0);
 
@@ -60,7 +57,6 @@ export function usePokekaRawStorageList({
     if (prevIsTestModeRef.current === isTestMode) return;
     prevIsTestModeRef.current = isTestMode;
     setItems([]);
-    setAllItems([]);
     setErrorMessage("");
     setLoadState("loading");
   }, [isTestMode]);
@@ -74,7 +70,6 @@ export function usePokekaRawStorageList({
     const cached = cacheRef.current?.key === cacheKey ? cacheRef.current : null;
     if (cached) {
       setItems(cached.items);
-      setAllItems(cached.allItems);
       setLoadState("success");
       setErrorMessage("");
       return () => {
@@ -168,9 +163,8 @@ export function usePokekaRawStorageList({
         const scoped = Array.from(merged.values());
         if (cancelled || seq !== seqRef.current) return;
 
-        cacheRef.current = { key: cacheKey, items: scoped, allItems: all };
+        cacheRef.current = { key: cacheKey, items: scoped };
         setItems(scoped);
-        setAllItems(all);
         setLoadState("success");
       } catch (err) {
         if (cancelled || seq !== seqRef.current) return;
@@ -189,5 +183,5 @@ export function usePokekaRawStorageList({
     };
   }, [isTestMode, reloadKey]);
 
-  return { loadState, items, allItems, errorMessage };
+  return { loadState, items, errorMessage };
 }

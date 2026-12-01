@@ -131,6 +131,18 @@ export interface BulkImportBoxCount {
   count: number;
 }
 
+/** 型番＋シリーズ名が一致した既存の数量管理商品（統合先）。 */
+export interface BulkImportMatchedProduct {
+  productId: string;
+  productName: string;
+  /** 統合先の現在の在庫数（不明なら null）。 */
+  stockQuantity: number | null;
+  /** 統合先の現在の保管場所（箱内訳テキスト）。 */
+  storageLocation: string;
+  /** 統合先のレアリティ（比較表示用）。 */
+  rarity: string;
+}
+
 export interface BulkImportCluster {
   clusterId: string;
   imageUrl: string;
@@ -154,6 +166,12 @@ export interface BulkImportCluster {
   action: "create" | "hold" | "";
   /** 確定結果の状態（created / held / failed など、APIの生値）。 */
   resultStatus: string;
+  /** 統合先の既存商品。一致する商品が無ければ null。 */
+  matchedExistingProduct: BulkImportMatchedProduct | null;
+  /** 確定時に既存商品へ統合されたか（結果エントリの merged_into_existing）。 */
+  mergedIntoExisting: boolean;
+  /** 統合後の在庫数（結果に含まれる場合のみ）。 */
+  stockAfterMerge: number | null;
   /** 登録された商品（確定後に返る）。 */
   productId: string;
   productName: string;
@@ -488,6 +506,36 @@ function normalizeBoxBreakdown(
   return Array.from(map.entries()).map(([label, count]) => ({ label, count }));
 }
 
+function normalizeMatchedProduct(
+  value: unknown
+): BulkImportMatchedProduct | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const productId = asString(
+    pick(record, ["product_id", "productId", "id"])
+  ).trim();
+  const productName = asString(
+    pick(record, ["product_name", "productName", "name", "title"])
+  ).trim();
+  if (!productId && !productName) return null;
+  return {
+    productId,
+    productName,
+    stockQuantity: asNumber(
+      pick(record, ["stock_quantity", "stockQuantity", "stock", "quantity"])
+    ),
+    storageLocation: asString(
+      pick(record, [
+        "storage_location",
+        "storageLocation",
+        "box_breakdown",
+        "boxBreakdown",
+      ])
+    ).trim(),
+    rarity: asString(pick(record, ["rarity", "proposed_rarity"])).trim(),
+  };
+}
+
 function normalizeCluster(value: unknown): BulkImportCluster | null {
   const record = asRecord(value);
   if (!record) return null;
@@ -642,6 +690,22 @@ function normalizeCluster(value: unknown): BulkImportCluster | null {
     items,
     action,
     resultStatus,
+    matchedExistingProduct: normalizeMatchedProduct(
+      pick(record, ["matched_existing_product", "matchedExistingProduct"])
+    ),
+    mergedIntoExisting: Boolean(
+      pick(record, ["merged_into_existing", "mergedIntoExisting"])
+    ),
+    stockAfterMerge: asNumber(
+      pick(record, [
+        "stock_quantity",
+        "stockQuantity",
+        "stock_after_merge",
+        "merged_stock_quantity",
+        "result_stock_quantity",
+        "total_stock_quantity",
+      ])
+    ),
     productId,
     productName: asString(
       pick(record, ["product_name", "productName", "created_product_name"])
@@ -794,6 +858,9 @@ export function normalizeBulkImportJob(
         items: clusterItems,
         action: "",
         resultStatus: "",
+        matchedExistingProduct: null,
+        mergedIntoExisting: false,
+        stockAfterMerge: null,
         productId: group.find((item) => item.productId)?.productId ?? "",
         productName: "",
       };

@@ -16,7 +16,7 @@ import { useProductBulkActions } from "@/pages/products/hooks/useProductBulkActi
 import { usePokecaRawStorageAi } from "@/pages/products/hooks/usePokecaRawStorageAi";
 import type { PokecaLightWorkerState } from "@/pages/products/lib/pokecaRawStorageAi";
 import PokekaTabs from "./components/PokekaTabs";
-import GradePendingNotice from "./components/GradePendingNotice";
+import GradedProductTable from "./components/GradedProductTable";
 import type { PokekaGradeKey } from "./lib/gradeTabs";
 import PokecaLightAiPanel, {
   type PokecaLightStatusView,
@@ -30,6 +30,7 @@ import StorageProductTable from "./components/StorageProductTable";
 import PokecaLightRunDialog from "./components/PokecaLightRunDialog";
 import StorageSubTabs from "./components/StorageSubTabs";
 import { usePokekaRawStorageList } from "./hooks/usePokekaRawStorageList";
+import { useGalleryFeaturedToggle } from "./hooks/useGalleryFeaturedToggle";
 import {
   buildPokekaOrigin,
   buildPokekaQueryString,
@@ -41,7 +42,6 @@ import {
   buildLightInfoMap,
   collectBoxOptions,
   countByIllustrator,
-  countUndeterminedGradeProducts,
   parseStoragePosition,
   resolveReferencePrice,
   sortStorageProducts,
@@ -50,6 +50,10 @@ import {
   filterProductsByScope,
   type StorageScopeKey,
 } from "./lib/storageScopes";
+import {
+  isGradedPokecaProduct,
+  readCertificationNumber,
+} from "./lib/gradeClassification";
 
 // 一覧の1ページあたり件数（商品一覧と同じ密度に揃える）。
 const PAGE_SIZE = 50;
@@ -96,7 +100,7 @@ export default function PokekaPage() {
 
   // ポケカのストレージ商品（旧裏・現行）を全件取得し、
   // 画面側で50件ずつページ表示する（商品一覧と同じ方式）。
-  const { loadState, items, allItems, errorMessage } = usePokekaRawStorageList({
+  const { loadState, items, errorMessage } = usePokekaRawStorageList({
     isTestMode,
     reloadKey,
   });
@@ -110,12 +114,30 @@ export default function PokekaPage() {
     idleFollowMs: 20000,
   });
 
-  // 区分ごとの表示対象。判定は storageScopes.ts に集約している。
+  // ギャラリー掲載の行内スイッチ。一覧を再読み込みせず、その行の値だけを更新する。
+  const gallery = useGalleryFeaturedToggle();
+
+  // グレードあり／なしの分類。一覧APIの pokemon_card だけで判定する（推測しない）。
+  // グレードあり = grading_status が graded / authenticated の商品。
+  const gradedItems = useMemo(
+    () => items.filter((product) => isGradedPokecaProduct(product)),
+    [items]
+  );
+  const ungradedItems = useMemo(
+    () => items.filter((product) => !isGradedPokecaProduct(product)),
+    [items]
+  );
+
+  // グレードなしタブの区分ごとの表示対象。判定は storageScopes.ts に集約している。
   // 「旧裏」＝旧裏ストレージ、「現行」＝数量管理商品、「すべて」＝その合計。
   const scopeItems = useMemo(
-    () => filterProductsByScope(items, storageScope),
-    [items, storageScope]
+    () => filterProductsByScope(ungradedItems, storageScope),
+    [ungradedItems, storageScope]
   );
+
+  const isGradedTab = tab === "graded";
+  // 一覧の土台。グレードありタブはグレードあり商品、なしタブは区分で絞った商品。
+  const listItems = isGradedTab ? gradedItems : scopeItems;
 
   const lightItems = pokecaLight.worker?.items;
   const infoMap = useMemo(() => buildLightInfoMap(lightItems), [lightItems]);
@@ -134,7 +156,9 @@ export default function PokekaPage() {
   );
 
   // 検索は取得済みの商品（この区分の全件）に対する画面側の絞り込み。
-  // 新しい検索APIは呼ばず、商品名と商品IDの部分一致で判定する。
+  // 新しい検索APIは呼ばず、商品名・商品ID・認証番号の部分一致で判定する。
+  // 認証番号は鑑定情報（pokemon_card）がある商品だけを対象にし、無い商品は
+  // 従来どおり商品名・商品IDだけで判定する。
   const [searchQuery, setSearchQuery] = useState(initialQuery.search);
   // 確定した検索語。絞り込みはこの値だけで行う（入力中は結果を変えない）。
   const [appliedSearch, setAppliedSearch] = useState(initialQuery.search);
@@ -148,7 +172,10 @@ export default function PokekaPage() {
   // 並び順。既定は箱番・枝番の順（従来の一覧順）。
   // 商品詳細から戻ったときは、URLに残っている並び順を復元する。
   const [sortValue, setSortValue] = useState<StorageSortValue>(
-    initialQuery.sort
+    // グレードありタブには保管場所の順序が無いため、既定順は商品名順で開く。
+    initialQuery.tab === "graded" && initialQuery.sort === "position"
+      ? "name"
+      : initialQuery.sort
   );
   const [page, setPage] = useState(initialQuery.page);
   const [isRunDialogOpen, setIsRunDialogOpen] = useState(false);
@@ -179,11 +206,11 @@ export default function PokekaPage() {
   // 参考価格の判定に使える商品があるか（候補価格または販売価格）
   const priceFilterAvailable = useMemo(
     () =>
-      scopeItems.some(
+      listItems.some(
         (product) =>
           resolveReferencePrice(product, infoMap.get(product.product_id)) !== null
       ),
-    [scopeItems, infoMap]
+    [listItems, infoMap]
   );
 
   // パネルの整備状況。商品別情報が無いときはAPIの集計値で表示する。
@@ -196,16 +223,27 @@ export default function PokekaPage() {
     const query = appliedSearch.trim().toLowerCase();
     const box = boxFilter.trim();
     const illustrator = illustratorFilter.trim();
-    return scopeItems.filter((product) => {
+    return listItems.filter((product) => {
       if (query) {
         const name = (product.product_name || "").toLowerCase();
         const id = (product.product_id || "").toLowerCase();
-        if (!name.includes(query) && !id.includes(query)) return false;
+        const certification = readCertificationNumber(product).toLowerCase();
+        if (
+          !name.includes(query) &&
+          !id.includes(query) &&
+          !(certification && certification.includes(query))
+        ) {
+          return false;
+        }
       }
-      if (box && parseStoragePosition(product.storage_location).box !== box) {
+      if (
+        !isGradedTab &&
+        box &&
+        parseStoragePosition(product.storage_location).box !== box
+      ) {
         return false;
       }
-      if (illustrator) {
+      if (!isGradedTab && illustrator) {
         const info = infoMap.get(product.product_id);
         if (!info || info.illustrator !== illustrator) return false;
       }
@@ -220,7 +258,8 @@ export default function PokekaPage() {
       return true;
     });
   }, [
-    scopeItems,
+    listItems,
+    isGradedTab,
     appliedSearch,
     boxFilter,
     illustratorFilter,
@@ -230,8 +269,7 @@ export default function PokekaPage() {
 
   const hasFilter =
     appliedSearch.trim() !== "" ||
-    boxFilter !== "" ||
-    illustratorFilter !== "" ||
+    (!isGradedTab && (boxFilter !== "" || illustratorFilter !== "")) ||
     priceFilter !== "all";
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -274,6 +312,8 @@ export default function PokekaPage() {
   const handleTabChange = (next: PokekaGradeKey) => {
     if (next === tab) return;
     setTab(next);
+    // グレードありタブには保管場所（既定順）が無いため、商品名順に切り替える。
+    if (next === "graded" && sortValue === "position") setSortValue("name");
     setPage(1);
     selection.clearSelection();
     setSearchQuery("");
@@ -449,12 +489,6 @@ export default function PokekaPage() {
   const retry = () => setReloadKey((k) => k + 1);
 
   const isUngraded = tab === "ungraded";
-  // グレードの有無を一覧データから判定できなかったポケカ商品の件数。
-  // 推測でどちらのタブにも振り分けず、グレードありタブで件数だけを示す。
-  const undeterminedGradeCount = useMemo(
-    () => countUndeterminedGradeProducts(allItems),
-    [allItems]
-  );
 
   // 実行中だけ表示する進捗と、直近の実行に失敗が残っているときだけ出す控えめな導線。
   // いずれも既存のジョブ状態（worker_state）の値だけを使う。
@@ -470,14 +504,16 @@ export default function PokekaPage() {
   // 区分ごとの表示の切り替え。
   const isAllScope = storageScope === "all";
   const isOldScope = storageScope === "old";
-  // 旧裏・現行のどちらも一覧を表示する（ライト版AIは旧裏のみ）。
-  const showsStorageList = isUngraded;
 
   const emptyTitle = hasFilter
     ? "条件に一致する商品がありません"
-    : isTestMode
-      ? "テスト商品がありません"
-      : "商品がありません";
+    : isGradedTab
+      ? isTestMode
+        ? "テスト商品のグレードあり商品がありません"
+        : "グレードありの商品がありません"
+      : isTestMode
+        ? "テスト商品がありません"
+        : "商品がありません";
 
   return (
     <AdminShell
@@ -518,17 +554,13 @@ export default function PokekaPage() {
         </div>
       )}
 
-      {!isUngraded && (
-        <div className="tab-fade">
-          <GradePendingNotice
-            undeterminedCount={undeterminedGradeCount}
-            isLoading={loadState === "loading"}
-          />
-        </div>
+      {isGradedTab && (
+        <p className="mb-3 text-[11px] leading-relaxed text-foreground-500">
+          鑑定機関・グレード・認証番号が登録されている商品を表示しています。価格が未設定の商品も含みます。
+        </p>
       )}
 
-      {showsStorageList && (
-        <div className="tab-fade space-y-3">
+      <div className="tab-fade space-y-3">
           {isOldScope && pokecaLight.isRunning && !pokecaLight.isHidden && (
             <PokecaLightProgressBar
               processed={lightProcessed}
@@ -570,6 +602,7 @@ export default function PokekaPage() {
             onSortChange={handleSortChange}
             disabled={loadState === "loading"}
             onClear={clearFilters}
+            gradesOnly={isGradedTab}
           />
 
           <div className="flex flex-wrap items-center gap-2">
@@ -599,7 +632,7 @@ export default function PokekaPage() {
 
           {loadState === "error" && <ProductLoadErrorState onRetry={retry} />}
 
-          {loadState === "loading" && scopeItems.length === 0 && (
+          {loadState === "loading" && listItems.length === 0 && (
             <div className="ui-card space-y-2 rounded-lg p-4">
               {Array.from({ length: 8 }, (_, index) => (
                 <div
@@ -627,7 +660,7 @@ export default function PokekaPage() {
             </div>
           )}
 
-          {filtered.length > 0 && (
+          {filtered.length > 0 && !isGradedTab && (
             <StorageProductTable
               products={pageItems}
               infoMap={infoMap}
@@ -636,6 +669,22 @@ export default function PokekaPage() {
               partlySelected={selection.isPagePartlySelected}
               disabled={bulk.isAnyBulkBusy || pokecaLight.isStarting}
               detailLinkState={detailLinkState}
+              onToggle={selection.toggleSelect}
+              onToggleAll={selection.toggleSelectAll}
+              selectAllRef={selection.selectAllRef}
+            />
+          )}
+
+          {filtered.length > 0 && isGradedTab && (
+            <GradedProductTable
+              products={pageItems}
+              infoMap={infoMap}
+              selectedIds={selectedIds}
+              allSelected={selection.isAllPageSelected}
+              partlySelected={selection.isPagePartlySelected}
+              disabled={bulk.isAnyBulkBusy || pokecaLight.isStarting}
+              detailLinkState={detailLinkState}
+              gallery={gallery}
               onToggle={selection.toggleSelect}
               onToggleAll={selection.toggleSelectAll}
               selectAllRef={selection.selectAllRef}
@@ -681,8 +730,7 @@ export default function PokekaPage() {
               {errorMessage}
             </p>
           )}
-        </div>
-      )}
+      </div>
 
       <PokecaLightAiPanel
         open={isUngraded && isOldScope && isAiPanelOpen}

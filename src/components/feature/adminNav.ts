@@ -103,7 +103,7 @@ export const ADMIN_NAV_CATEGORIES: AdminNavItem[] = [
         match: { tab: "ungraded", scope: "old" },
       },
       {
-        label: "グレード未判定",
+        label: "グレードあり",
         to: "/pokeka?tab=graded",
         match: { tab: "graded" },
       },

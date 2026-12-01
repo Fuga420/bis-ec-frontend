@@ -28,6 +28,11 @@ interface StorageFilterBarProps {
   onSortChange: (next: StorageSortValue) => void;
   disabled?: boolean;
   onClear: () => void;
+  /**
+   * グレードありタブ用。保管場所（箱番）と作家はストレージ区分の項目のため出さない。
+   * 並び順は「既定順（箱番・枝番）」の代わりに商品名順を既定として扱う。
+   */
+  gradesOnly?: boolean;
 }
 
 // 検索欄・セレクトは全画面共通（.bis-field: 高さ40px・角丸8px・枠線1px・文字14px）。
@@ -63,7 +68,7 @@ const SORT_OPTIONS: Array<{ value: StorageSortValue; label: string }> = [
  * ストレージタブの検索・絞り込み。
  *
  * 検索は取得済みの旧裏ストレージ商品（タブ内の全件）を対象にした画面側の絞り込みで、
- * 商品名と商品IDに一致するものを表示する。新しい検索APIは呼ばない。
+ * 商品名・商品ID・認証番号に一致するものを表示する。新しい検索APIは呼ばない。
  * 箱番は storage_location の1階層目、作家と参考価格はライト版AIの商品別情報がある
  * 場合のみ有効。いずれも表示対象の絞り込みだけで、商品データは更新しない。
  *
@@ -89,20 +94,23 @@ export default function StorageFilterBar({
   onSortChange,
   disabled = false,
   onClear,
+  gradesOnly = false,
 }: StorageFilterBarProps) {
   const authorDisabled = disabled || authorOptions.length === 0;
   const priceDisabled = disabled || !priceFilterAvailable;
   const isFiltered =
     searchValue !== "" ||
-    boxValue !== "" ||
-    authorValue !== "" ||
+    (!gradesOnly && (boxValue !== "" || authorValue !== "")) ||
     priceValue !== "all";
   const [isSheetOpen, setIsSheetOpen] = useState(false);
   const activeFilterCount = [
-    boxValue,
-    authorValue,
+    !gradesOnly && boxValue,
+    !gradesOnly && authorValue,
     priceValue === "all" ? "" : priceValue,
   ].filter((entry) => entry !== "").length;
+  const sortOptions = gradesOnly
+    ? SORT_OPTIONS.filter((option) => option.value !== "position")
+    : SORT_OPTIONS;
 
   const boxSelect = (className: string, id?: string) => (
     <select
@@ -170,7 +178,7 @@ export default function StorageFilterBar({
       aria-label="並び順"
       className={className}
     >
-      {SORT_OPTIONS.map((option) => (
+      {sortOptions.map((option) => (
         <option key={option.value} value={option.value}>
           {option.label}
         </option>
@@ -188,8 +196,8 @@ export default function StorageFilterBar({
             onChange={onSearchChange}
             onSubmit={onSearchSubmit}
             onClear={onSearchClear}
-            placeholder="カード名・商品IDで検索"
-            ariaLabel="カード名・商品IDで検索"
+            placeholder="カード名・商品ID・認証番号で検索"
+            ariaLabel="カード名・商品ID・認証番号で検索"
             disabled={disabled}
           />
         </div>
@@ -217,22 +225,29 @@ export default function StorageFilterBar({
 
         {/* PC: 絞り込みと並び順を1行に並べる */}
         <div className="hidden w-full flex-wrap items-center gap-2.5 md:flex md:w-auto">
-          <div className={GROUP_CLASS}>
-            <label htmlFor="pokeka-box-filter" className={LABEL_CLASS}>
-              箱番
-            </label>
-            {boxSelect(`${FIELD_CLASS} w-[84px] cursor-pointer`, "pokeka-box-filter")}
-          </div>
+          {!gradesOnly && (
+            <>
+              <div className={GROUP_CLASS}>
+                <label htmlFor="pokeka-box-filter" className={LABEL_CLASS}>
+                  箱番
+                </label>
+                {boxSelect(
+                  `${FIELD_CLASS} w-[84px] cursor-pointer`,
+                  "pokeka-box-filter"
+                )}
+              </div>
 
-          <div className={GROUP_CLASS}>
-            <label htmlFor="pokeka-author-filter" className={LABEL_CLASS}>
-              作家
-            </label>
-            {authorSelect(
-              `${FIELD_CLASS} w-[120px] cursor-pointer`,
-              "pokeka-author-filter"
-            )}
-          </div>
+              <div className={GROUP_CLASS}>
+                <label htmlFor="pokeka-author-filter" className={LABEL_CLASS}>
+                  作家
+                </label>
+                {authorSelect(
+                  `${FIELD_CLASS} w-[120px] cursor-pointer`,
+                  "pokeka-author-filter"
+                )}
+              </div>
+            </>
+          )}
 
           <div className={GROUP_CLASS}>
             <label htmlFor="pokeka-price-filter" className={LABEL_CLASS}>
@@ -273,14 +288,18 @@ export default function StorageFilterBar({
         activeCount={activeFilterCount}
         onClear={onClear}
       >
-        <label className="block">
-          <span className={SHEET_LABEL_CLASS}>箱番</span>
-          {boxSelect("bis-field w-full cursor-pointer")}
-        </label>
-        <label className="block">
-          <span className={SHEET_LABEL_CLASS}>作家</span>
-          {authorSelect("bis-field w-full cursor-pointer")}
-        </label>
+        {!gradesOnly && (
+          <>
+            <label className="block">
+              <span className={SHEET_LABEL_CLASS}>箱番</span>
+              {boxSelect("bis-field w-full cursor-pointer")}
+            </label>
+            <label className="block">
+              <span className={SHEET_LABEL_CLASS}>作家</span>
+              {authorSelect("bis-field w-full cursor-pointer")}
+            </label>
+          </>
+        )}
         <label className="block">
           <span className={SHEET_LABEL_CLASS}>参考価格</span>
           {priceSelect("bis-field w-full cursor-pointer")}

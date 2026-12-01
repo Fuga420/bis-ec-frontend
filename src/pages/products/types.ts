@@ -104,6 +104,9 @@ export interface AdminProductDetail {
   ai_selected_image_ids?: string[];
   translation?: ProductTranslation | null;
   pokemon_card?: PokemonCardData;
+  // Curry Kicks のギャラリー（展示ページ）に問い合わせ対象として掲載するか。
+  // ポケモンカードだけが対象の任意項目で、未設定は false（非掲載）として扱う。
+  gallery_featured?: boolean;
   // 添付済みの書類（未添付は null/未設定）。
   document?: ProductDocument | null;
   is_test?: boolean;
@@ -310,6 +313,11 @@ export interface AdminProduct {
   square_variation_id?: string;
   square_payment_link_id?: string;
   square_checkout_url?: string;
+  // ギャラリー（展示ページ）への掲載フラグ。一覧では目印バッジだけに使う。
+  gallery_featured?: boolean;
+  // ポケモンカードカテゴリの商品だけが持つ鑑定情報（詳細APIと同じ形）。
+  // 鑑定情報の行が無い商品は null / 未設定。グレードの有無はこの値だけで判定する。
+  pokemon_card?: PokemonCardData | null;
   is_test?: boolean;
 }
 

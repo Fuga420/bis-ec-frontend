@@ -1430,3 +1430,25 @@
 - データ：新しいAPIは追加せず、既存の取込履歴API（`GET /bulk-imports`・先頭20件）を共有キャッシュ経由で利用。実行中15秒・平常時60秒の既存ポーリング間隔をそのまま使う。
 - 不変更：ジョブの状態値・判定、確認・登録の送信内容、取込履歴の取得条件、API・DB・バックエンド・GAS、他の作業状況行（仕入照合・AI生成）、認証、通常／テストモードの分離。
 - 状態：ビルド成功。実画面での確認（確認待ち・実行中・両方・どちらも無い場合、ライト／ダーク）はスタッフが実施する。Publish は行わない。
+
+### フェーズ6追加：商品編集の「ギャラリーに展示する」2026-12-01 実装・フロントのみ
+- 目的：Curry Kicks のギャラリー（展示・問い合わせ）への掲載を、鑑定番号の有無による自動掲載から「展示する商品だけを選ぶ」方式に切り替える。
+- データ：商品の `gallery_featured`（真偽値）。バックエンド側で項目追加済み（または同時対応中）の前提で、フロントは既存の商品更新フローに相乗りして送るだけ。未設定は false（非掲載）として扱う。
+- 変更ファイル：`src/pages/products/types.ts`（`gallery_featured` を商品詳細・一覧型へ追加）／`src/pages/products/detail/components/EditForm.tsx`（チェックボックス）／`src/pages/products/lib/bulkPublish.ts`・`src/pages/products/page.tsx`（公開対象の価格条件）／`src/pages/products/components/ProductRow.tsx`（一覧の小さな目印）。
+- 編集画面：カテゴリが `pokemon_card` のときだけ、ポケモンカード詳細（鑑定情報）の直下にチェックボックス「ギャラリーに展示する」と補足文を表示。初期値は保存値（未設定は未チェック）。保存時は `pokemon_card` と同じ payload に `gallery_featured` を含める。他カテゴリでは表示も送信もせず既存値を維持する。
+- 公開の価格条件：一括公開の対象判定（`isBaseEligible` / `baseSkipReason`）で、ギャラリー掲載かつ販売価格が未設定の商品も公開対象にする。当該商品は価格を使わないため、Square商品作成・決済リンク生成は行わず公開ステータス更新だけを行う（新しい action・APIは追加しない）。
+- 一覧表示：列は増やさず、商品名下の補助バッジ段に控えめな「ギャラリー」バッジ（`st-muted`）を出す。
+- 不変更：公開・在庫ステータスの既存挙動、一括公開の手順・集計、商品詳細の他の項目、ギャラリー側（Curry Kicks サイト）の実装、バックエンド。
+- 状態：ビルド成功。実画面での保存→再読み込み、価格未設定の掲載商品の公開、一覧バッジの確認はスタッフが実施する。Publish は行わない。
+
+### フェーズ6追加：ポケカ「グレードあり」タブの一覧表示 2026-12-01 実装・フロントのみ
+- 背景：管理一覧API（`GET ?mode=admin`）が、ポケモンカードカテゴリの商品に詳細APIと同じ形の `pokemon_card` を返すようになった（バックエンド反映済み）。これまで「グレードありの判定条件が整っていません」としていた前提が解消したため、実データで分類・表示する。
+- データ：`AdminProduct` に `pokemon_card?: PokemonCardData | null` を追加（詳細APIと同じ型を流用。鑑定情報の行が無い商品は null）。バックエンド・API・DBは無変更。
+- 分類（`src/pages/pokeka/lib/gradeClassification.ts`）：グレードあり＝`pokemon_card` があり `grading_status` が `graded` または `authenticated`。グレードなし＝それ以外。判定はこの1か所に集約し、推測で振り分けない。
+- グレードなしタブ：従来どおりストレージ区分（すべて／旧裏／現行）の表示を維持し、グレードあり商品は区分に入れない（同じ商品が両タブに出ないようにする）。
+- グレードありタブ：`GradePendingNotice` を撤去し、該当商品の一覧を表示する。一覧はグレードなし側と同じ基本項目（画像・商品名・価格・公開状態・在庫状態）に、鑑定機関（PSA／VSS等）・グレード値（graded のみ。authenticated は「鑑定済み」）・認証番号を加える。価格の有無では絞り込まない。行クリックは既存の `/products/:id`。
+- 一覧の絞り込み：グレードありタブでは保管場所（箱番）・作家の絞り込みを出さず、検索・価格・並び順のみ。並び順は保管場所が無いため商品名順を既定にする。
+- グレード未判定の廃止：`countUndeterminedGradeProducts` と件数表示、サイドバーの「グレード未判定」項目を撤去（サイドバーは「グレードあり」へ置き換え、`/pokeka?tab=graded` を指す）。
+- 変更ファイル：`src/pages/products/types.ts`／`src/pages/pokeka/lib/gradeClassification.ts`（新規）／`src/pages/pokeka/components/GradedProductTable.tsx`（新規）／`src/pages/pokeka/components/StorageFilterBar.tsx`／`src/pages/pokeka/page.tsx`／`src/pages/pokeka/lib/rawStorage.ts`／`src/pages/pokeka/hooks/usePokekaRawStorageList.ts`／`src/components/feature/adminNav.ts`。`GradePendingNotice.tsx` は削除。
+- 不変更：公開・在庫ステータスの既存挙動、一括操作（一括公開・アーカイブ・AI生成）の処理と確認、商品詳細、バックエンド・API・DB・GAS。
+- 状態：ビルド成功。実データ（グレードあり約230件）での全件表示、価格未設定商品の表示、詳細への遷移の確認はスタッフが実画面で実施する。Publish は行わない。

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import BisImagePlaceholder from "@/components/base/BisImagePlaceholder";
 import { confirmBulkImportClusters } from "../lib/bulkImportApi";
+import ClusterMergeNotice from "./ClusterMergeNotice";
 import type {
   BulkImportCluster,
   BulkImportJob,
@@ -21,6 +22,9 @@ interface ClusterConfig {
   price: string;
   excludeItemIds: string[];
   mergedInto: string | null;
+  // 統合先の既存商品がある場合の選択。
+  // false（デフォルト）＝既存商品に統合、true＝新規商品として作成。
+  createAsNew: boolean;
 }
 
 function createConfig(cluster: BulkImportCluster): ClusterConfig {
@@ -34,6 +38,7 @@ function createConfig(cluster: BulkImportCluster): ClusterConfig {
     price: "",
     excludeItemIds: [],
     mergedInto: null,
+    createAsNew: false,
   };
 }
 
@@ -82,6 +87,7 @@ export default function ClusterConfirmationPanel({
         price: "",
         excludeItemIds: [],
         mergedInto: null,
+        createAsNew: false,
       };
       return { ...prev, [clusterId]: { ...base, ...patch } };
     });
@@ -136,13 +142,20 @@ export default function ClusterConfirmationPanel({
   const counts = useMemo(() => {
     let create = 0;
     let hold = 0;
+    let merge = 0;
+    let fresh = 0;
     clusters.forEach((cluster) => {
       const config = configs[cluster.clusterId];
       if (!config || config.mergedInto) return;
-      if (config.action === "create") create += 1;
-      else hold += 1;
+      if (config.action === "create") {
+        create += 1;
+        if (cluster.matchedExistingProduct && !config.createAsNew) merge += 1;
+        else fresh += 1;
+      } else {
+        hold += 1;
+      }
     });
-    return { create, hold };
+    return { create, hold, merge, fresh };
   }, [clusters, configs]);
 
   // 未確認＝AIが「要確認」としたグループのうち、まだ登録する／保留を選んでいないもの。
@@ -190,6 +203,17 @@ export default function ClusterConfirmationPanel({
           if (config.excludeItemIds.length > 0) {
             payload.exclude_item_ids = config.excludeItemIds;
           }
+          // 統合先があり「統合する」のままなら、既存商品へ在庫を加算する。
+          // 複数クラスタを1商品にまとめる場合は新規作成として扱う。
+          const matched = cluster.matchedExistingProduct;
+          if (
+            matched?.productId &&
+            !config.createAsNew &&
+            config.action === "create" &&
+            mergedWith.length === 0
+          ) {
+            payload.merge_into_product_id = matched.productId;
+          }
           return payload;
         });
       const updated = await confirmBulkImportClusters(job.jobId, payloadClusters);
@@ -232,6 +256,11 @@ export default function ClusterConfirmationPanel({
                 <span className="admin-numeric font-semibold text-foreground-950">
                   {counts.hold}
                 </span>
+                {counts.merge > 0 && (
+                  <span className="ml-2 text-foreground-500">
+                    （新規 {counts.fresh}・既存に統合 {counts.merge}）
+                  </span>
+                )}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -279,7 +308,7 @@ export default function ClusterConfirmationPanel({
               </button>
             </div>
             <p className="text-[11px] leading-relaxed text-foreground-500 sm:text-right">
-              確定すると、登録するグループごとに下書き商品が作成されます。
+              確定すると、登録するグループごとに商品が作成または既存商品へ統合されます。
             </p>
           </div>
         </div>
@@ -381,6 +410,21 @@ export default function ClusterConfirmationPanel({
                           </span>
                         ))}
                       </div>
+                    )}
+
+                    {cluster.matchedExistingProduct && (
+                      <ClusterMergeNotice
+                        matched={cluster.matchedExistingProduct}
+                        incomingCount={Math.max(
+                          0,
+                          cluster.count - config.excludeItemIds.length
+                        )}
+                        clusterRarity={config.rarity || cluster.rarity}
+                        createAsNew={config.createAsNew}
+                        onChangeMode={(createAsNew) =>
+                          updateConfig(cluster.clusterId, { createAsNew })
+                        }
+                      />
                     )}
 
                     {cluster.needsConfirmation && (

@@ -111,12 +111,25 @@ export function sneakerSizeBlockReason(product: AdminProduct): string | null {
   return hasSize ? null : "公開前にサイズを入力してください";
 }
 
+// ギャラリー（展示ページ）掲載商品か。展示・問い合わせのみで販売価格を使わない。
+// 未設定（項目なし）は従来どおり非掲載として扱う。
+export function isGalleryFeatured(product: AdminProduct): boolean {
+  return product.gallery_featured === true;
+}
+
+// ギャラリー掲載かつ販売価格が未設定の商品。
+// 価格を使わないため、Square商品作成・決済リンク生成は行わず公開だけを行う。
+export function isGalleryWithoutPrice(product: AdminProduct): boolean {
+  return isGalleryFeatured(product) && !((product.planned_sale_price ?? 0) > 0);
+}
+
 export function isBaseEligible(product: AdminProduct): boolean {
   return (
     !product.is_test &&
     product.record_status === "active" &&
     product.inventory_status === "in_stock" &&
-    (product.planned_sale_price ?? 0) > 0
+    // ギャラリー掲載商品は価格未設定でも公開できる（展示・問い合わせのみ）。
+    (((product.planned_sale_price ?? 0) > 0) || isGalleryWithoutPrice(product))
   );
 }
 
@@ -126,7 +139,7 @@ export function baseSkipReason(product: AdminProduct): string {
   if (product.inventory_status !== "in_stock") {
     return "在庫状態が「在庫あり」ではないため対象外";
   }
-  if (!((product.planned_sale_price ?? 0) > 0)) {
+  if (!((product.planned_sale_price ?? 0) > 0) && !isGalleryWithoutPrice(product)) {
     return "販売予定価格が未設定のため対象外";
   }
   return "対象条件を満たしていないため対象外";
@@ -150,9 +163,12 @@ export async function processOneProduct(
     return { ...base, status: "skipped", reason: baseSkipReason(product) };
   }
 
-  const needsSquareLink = !product.square_variation_id;
+  // 価格未設定のギャラリー掲載商品は、Square商品作成・決済リンク生成を行わず公開だけを行う。
+  const galleryWithoutPrice = isGalleryWithoutPrice(product);
+  const needsSquareLink = !product.square_variation_id && !galleryWithoutPrice;
   const needsPublish = product.publish_status !== "published";
-  const wantsLink = withPaymentLink && !product.square_checkout_url;
+  const wantsLink =
+    withPaymentLink && !product.square_checkout_url && !galleryWithoutPrice;
 
   // すでに連携・公開・決済リンク生成が済んでいる場合は何もしない
   if (!needsSquareLink && !needsPublish && !wantsLink) {
@@ -260,9 +276,11 @@ export function computePlan(
       plan.skipped += 1;
       return;
     }
-    const needsSquareLink = !product.square_variation_id;
+    const galleryWithoutPrice = isGalleryWithoutPrice(product);
+    const needsSquareLink = !product.square_variation_id && !galleryWithoutPrice;
     const needsPublish = product.publish_status !== "published";
-    const wantsLink = withPaymentLink && !product.square_checkout_url;
+    const wantsLink =
+      withPaymentLink && !product.square_checkout_url && !galleryWithoutPrice;
 
     if (!needsSquareLink && !needsPublish && !wantsLink) {
       plan.completed += 1;

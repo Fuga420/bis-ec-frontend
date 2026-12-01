@@ -285,6 +285,18 @@ export default function ProductRow({
       </span>
     );
 
+  // ギャラリー（展示ページ）に掲載している商品の目印。
+  // 列は増やさず、補助情報のバッジ段に小さく添える。
+  const galleryBadge = product.gallery_featured === true ? (
+    <span
+      className={`${badgeBase} st-muted`}
+      title="Curry Kicks のギャラリー（展示ページ）に展示しています"
+    >
+      <i className="ri-image-line w-3 h-3 flex items-center justify-center text-xs"></i>
+      ギャラリー
+    </span>
+  ) : null;
+
   // 商品名の下に置く補助情報バッジ（サイズ・数量・Square連携・アーカイブ状態）。
   // すべて無い場合はバッジ行そのものを描画しない。
   const hasBadges = Boolean(
@@ -292,7 +304,8 @@ export default function ProductRow({
       sneakerSizeBadge ||
       stockBadge ||
       squareBadge ||
-      recordStatusBadge
+      recordStatusBadge ||
+      galleryBadge
   );
 
   // 一覧行の編集（インライン編集）を開くボタン。
@@ -431,6 +444,7 @@ export default function ProductRow({
                   {squareBadge}
                   {testBadge}
                   {recordStatusBadge}
+                  {galleryBadge}
                   {stockBadge}
                   {sneakerSizeBadge}
                 </div>
@@ -509,6 +523,7 @@ export default function ProductRow({
                   {squareBadge}
                   {testBadge}
                   {recordStatusBadge}
+                  {galleryBadge}
                   {stockBadge}
                   {sneakerSizeBadge}
                 </div>

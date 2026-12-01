@@ -5,7 +5,7 @@ import type {
   BulkImportJob,
 } from "../lib/bulkImportJob";
 
-type ResultTone = "created" | "held" | "failed" | "unknown";
+type ResultTone = "created" | "merged" | "held" | "failed" | "unknown";
 
 function resolveResult(cluster: BulkImportCluster): {
   label: string;
@@ -18,6 +18,9 @@ function resolveResult(cluster: BulkImportCluster): {
   }
   if (/hold|held|pending|保留/.test(statusKey)) {
     return { label: "保留", tone: "held", className: "tone-neutral" };
+  }
+  if (cluster.mergedIntoExisting) {
+    return { label: "既存商品に統合", tone: "merged", className: "tone-ai" };
   }
   if (
     cluster.productId ||
@@ -37,7 +40,10 @@ export default function ClusterResultPanel({ job }: { job: BulkImportJob }) {
       acc[result.tone] += 1;
       return acc;
     },
-    { created: 0, held: 0, failed: 0, unknown: 0 } as Record<ResultTone, number>
+    { created: 0, merged: 0, held: 0, failed: 0, unknown: 0 } as Record<
+      ResultTone,
+      number
+    >
   );
 
   return (
@@ -48,9 +54,15 @@ export default function ClusterResultPanel({ job }: { job: BulkImportJob }) {
         </p>
         <div className="flex flex-wrap items-center gap-3 text-[11.5px] text-foreground-500">
           <span>
-            登録済み{" "}
+            新規作成{" "}
             <span className="admin-numeric font-semibold text-primary-700">
               {summary.created}
+            </span>
+          </span>
+          <span>
+            既存商品に統合{" "}
+            <span className="admin-numeric font-semibold text-accent-900">
+              {summary.merged}
             </span>
           </span>
           <span>
@@ -133,13 +145,31 @@ export default function ClusterResultPanel({ job }: { job: BulkImportJob }) {
                       </p>
                     )}
 
+                  {cluster.mergedIntoExisting && (
+                    <p className="mt-1 text-[11.5px] leading-relaxed text-foreground-700">
+                      既存商品の在庫に {cluster.count}枚 を加算しました
+                      {cluster.stockAfterMerge !== null && (
+                        <>
+                          {"（統合後の在庫 "}
+                          <span className="admin-numeric font-semibold text-foreground-950">
+                            {cluster.stockAfterMerge.toLocaleString("ja-JP")}
+                          </span>
+                          枚）
+                        </>
+                      )}
+                    </p>
+                  )}
+
                   {cluster.productId && (
                     <Link
                       to={`/products/${encodeURIComponent(cluster.productId)}`}
                       className="mt-1.5 inline-flex cursor-pointer items-center gap-1 whitespace-nowrap text-[11.5px] font-medium text-primary-700 hover:underline"
                     >
                       <i className="ri-external-link-line text-[12px]"></i>
-                      作成した商品を開く（ID: {cluster.productId}）
+                      {cluster.mergedIntoExisting
+                        ? "統合した商品を開く"
+                        : "作成した商品を開く"}
+                      （ID: {cluster.productId}）
                     </Link>
                   )}
 

@@ -1,0 +1,36 @@
+/* 「ギャラリーに表示」スイッチ
+   行全体が商品詳細へのリンクのため、スイッチ自体はリンクの外に置く前提。
+   トラックの色はトークン（primary / background）で追従させ、
+   つまみだけはライト・ダークどちらでも白く見えるよう固定する。 */
+.gallery-toggle-btn {
+  padding: 0;
+  border: 0;
+  background-color: transparent;
+  font-family: inherit;
+}
+
+.gallery-toggle-btn:focus-visible {
+  outline: 2px solid oklch(var(--foreground-900) / 0.55);
+  outline-offset: 2px;
+}
+
+.gallery-toggle-track {
+  box-shadow: inset 0 0 0 1px oklch(var(--foreground-950) / 0.08);
+}
+
+/* ON のときは黒（ライト・ダークどちらの背景でも輪郭が残るよう内側に薄い縁） */
+.gallery-toggle-track.is-on {
+  background-color: #14110f;
+  box-shadow: inset 0 0 0 1px oklch(var(--foreground-950) / 0.18);
+}
+
+.gallery-toggle-knob {
+  /* ライト・ダーク共通で「白いつまみ」を保つ（面の色に追従させない） */
+  background-color: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gallery-toggle-knob {
+    transition: none;
+  }
+}
